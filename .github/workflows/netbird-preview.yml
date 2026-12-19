@@ -1,0 +1,71 @@
+name: Preview upstream on Mini W
+
+on:
+  pull_request:
+    branches: [integration]
+    paths: [.github/workflows/netbird-preview.yml]
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.repository == 'thesamfranc/mini'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check a temporary merge while the device PR is open
+        id: candidate
+        shell: bash
+        run: |
+          git init -q .
+          fork=https://github.com/thesamfranc/mini.git
+          git fetch -q --no-tags "$fork" refs/heads/integration:refs/heads/base
+          if git cat-file -e base:.github/workflows/netbird.yml 2>/dev/null; then
+            echo "Integration workflow owns the sync" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git fetch -q --no-tags "$fork" refs/heads/main:refs/heads/mirror refs/heads/codex/netbird:refs/heads/profile
+          git fetch -q --no-tags https://github.com/jetkvm/mini.git refs/heads/main:refs/heads/upstream
+          git merge-base --is-ancestor mirror upstream
+          git merge-base --is-ancestor mirror profile
+          if ! git diff --quiet mirror upstream -- .github AGENTS.md Dockerfile .dockerignore tools/netbird; then
+            echo '::error::Upstream CI, build or policy changes require review.'
+            exit 1
+          fi
+          tree=$(git merge-tree --write-tree profile upstream) || {
+            echo '::error::Upstream conflicts with the device branch.'
+            exit 1
+          }
+          echo "Profile $(git rev-parse profile), upstream $(git rev-parse upstream), tree $tree" >> "$GITHUB_STEP_SUMMARY"
+          if [[ $GITHUB_EVENT_NAME == schedule && $(git rev-parse mirror) == $(git rev-parse upstream) ]]; then
+            exit 0
+          fi
+          git checkout -q --detach profile
+          git read-tree --reset -u "$tree"
+          [[ $(git write-tree) == "$tree" ]]
+          echo "changed=$([[ $(git rev-parse mirror) != $(git rev-parse upstream) ]] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+      - name: Check enrollment policy, relay and signed OTA
+        if: steps.candidate.outputs.changed != ''
+        run: |
+          bash tools/netbird/test.sh
+          bash tools/netbird_ota_test.sh
+      - name: Build both profiles when upstream advances
+        if: steps.candidate.outputs.changed == 'yes'
+        shell: bash
+        run: |
+          for profile in OFF ON; do
+            out="$RUNNER_TEMP/$profile"
+            docker buildx build --build-arg BOARD=wifi --build-arg VERSION=0.0.1 \
+              --build-arg NETBIRD="$profile" --output type=local,dest="$out" .
+            bytes=$(stat -c %s "$out/jetkvm-mini.bin")
+            (( bytes > 0 && bytes <= 0x600000 ))
+            echo "NetBird $profile, $bytes bytes" >> "$GITHUB_STEP_SUMMARY"
+            sha256sum "$out/jetkvm-mini.bin"
+          done
