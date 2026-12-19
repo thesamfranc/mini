@@ -81,7 +81,12 @@ const jetkvm_ota_image_desc_t jetkvm_image_desc
     .sku = JETKVM_DEVICE_SKU,
 };
 
+#if JETKVM_NETBIRD
+#include "jetkvm_ota_owner.h"
+#define OTA_NVS_NAMESPACE "jkvm_owner_ota"
+#else
 #define OTA_NVS_NAMESPACE "jkvm_ota"
+#endif
 #define OTA_NVS_KEY "config"
 #define OTA_RECORD_MAGIC 0x41544f4aU /* "JOTA" little-endian */
 #define OTA_RECORD_VERSION 1U
@@ -309,6 +314,11 @@ static esp_err_t http_guard_init(ota_http_guard_t *guard, const char *url,
 {
     memset(guard, 0, sizeof(*guard));
     const bool tls = strncmp(url, "https://", 8) == 0;
+#if JETKVM_NETBIRD
+    if (!tls || !jetkvm_time_sync_ready()) {
+        return ESP_ERR_INVALID_STATE;
+    }
+#endif
     if (image ?
             !jetkvm_memory_policy_wait_reserve_download("ota-download",
                                                         &guard->memory) :
@@ -544,7 +554,19 @@ static const char *fetch_release_keys(const char *update_api_url,
     const char *fingerprint = JETKVM_OTA_RELEASE_KEY_FINGERPRINT;
     const char *const *keyservers = KEYSERVERS;
     size_t keyserver_count = KEYSERVER_COUNT;
-#if JETKVM_MOCK_CLOUD
+#if JETKVM_NETBIRD
+    char owner_url[JETKVM_OTA_API_URL_CAPACITY + 16U];
+    const char *owner_servers[] = {owner_url};
+    if (strcmp(update_api_url, JETKVM_OTA_DEFAULT_API_URL) != 0) {
+        fingerprint = JETKVM_OTA_OWNER_FINGERPRINT;
+        if (!owner_feed_allowed(update_api_url, JETKVM_OTA_DEFAULT_API_URL, fingerprint)) {
+            return "owner release key not configured";
+        }
+        (void)snprintf(owner_url, sizeof(owner_url), "%s/keyserver/%%s", update_api_url);
+        keyservers = owner_servers;
+        keyserver_count = 1U;
+    }
+#elif JETKVM_MOCK_CLOUD
     char stand_in[JETKVM_OTA_API_URL_CAPACITY + 16U];
     const char *stand_in_list[1] = {stand_in};
     if (strcmp(update_api_url, JETKVM_OTA_DEFAULT_API_URL) != 0 &&
@@ -590,6 +612,11 @@ static esp_err_t install_system(const char *url, const char *expected_hash,
                                 const uint8_t *signature, size_t signature_length,
                                 char check_error[JETKVM_OTA_SIGNATURE_ERROR_MAX])
 {
+#if JETKVM_NETBIRD
+    if (!signature || !signature_length) {
+        return ESP_ERR_INVALID_ARG;
+    }
+#endif
     const esp_partition_t *target = esp_ota_get_next_update_partition(NULL);
     if (target == NULL) {
         return ESP_ERR_NOT_FOUND;
@@ -681,6 +708,17 @@ static esp_err_t install_system(const char *url, const char *expected_hash,
                 }
                 memcpy(head + received, chunk + filled, take);
                 if (received + take == OTA_IMAGE_HEAD_BYTES) {
+#if JETKVM_NETBIRD
+                    const char *version = (const char *)head + OTA_IMAGE_DESC_OFFSET -
+                        sizeof(esp_app_desc_t) + offsetof(esp_app_desc_t, version);
+                    if (strncmp(version, s_ota.status.remote.system_version,
+                                sizeof(((esp_app_desc_t *)0)->version)) != 0) {
+                        (void)snprintf(check_error, JETKVM_OTA_SIGNATURE_ERROR_MAX,
+                                       "signed image version differs from release offer");
+                        result = OTA_ERR_REPORTED;
+                        goto done;
+                    }
+#endif
                     jetkvm_ota_image_desc_t desc;
                     memcpy(&desc, head + OTA_IMAGE_DESC_OFFSET, sizeof(desc));
                     if (!jetkvm_ota_image_desc_matches(&desc, JETKVM_DEVICE_SKU)) {
@@ -722,6 +760,12 @@ static esp_err_t install_system(const char *url, const char *expected_hash,
     notify_state_listener();
     /* The image is in the slot and not yet the boot image: esp_ota_end and
      * the boot partition follow only a hash and a signature that hold. */
+#if JETKVM_NETBIRD
+    if (content_length < (int64_t)OTA_IMAGE_HEAD_BYTES || !signature_time()) {
+        result = ESP_ERR_INVALID_STATE;
+        goto done;
+    }
+#endif
     if (jetkvm_ota_image_check_end(&check, expected_hash, signature_time(),
                                    check_error) != NULL) {
         result = OTA_ERR_REPORTED;
@@ -897,6 +941,15 @@ static void run_update(const ota_request_t *request)
         notify_state_listener();
         return;
     }
+#if JETKVM_NETBIRD
+    if (!request->manual || !owner_version_allowed(
+            s_ota.status.local_system_version, metadata.system_version,
+            request->system_constraint,
+            strcmp(config.update_api_url, JETKVM_OTA_DEFAULT_API_URL) == 0)) {
+        set_error("expected a newer owner image or an explicit stable stock version");
+        return;
+    }
+#endif
     if (!begin_install()) {
         set_error("the OS Services update did not stop; try again");
         return;
@@ -1062,6 +1115,10 @@ esp_err_t jetkvm_ota_start(const jetkvm_ota_hooks_t *hooks)
                  esp_err_to_name(err));
         config_defaults(&s_ota.config);
     }
+#if JETKVM_NETBIRD
+    s_ota.config.auto_update_enabled = false;
+    memset(s_ota.config.update_api_url, 0, sizeof(s_ota.config.update_api_url));
+#endif
     jetkvm_ota_local_versions(s_ota.status.local_app_version,
                    sizeof(s_ota.status.local_app_version),
                    s_ota.status.local_system_version,
@@ -1105,11 +1162,15 @@ esp_err_t jetkvm_ota_get_config(jetkvm_ota_config_t *config)
 
 static esp_err_t persist_config(void)
 {
+#if JETKVM_NETBIRD
+    return ESP_OK;
+#else
     esp_err_t saved = config_save(&s_ota.config);
     if (saved != ESP_OK) {
         ESP_LOGE(TAG, "OTA config save failed: %s", esp_err_to_name(saved));
     }
     return saved;
+#endif
 }
 
 esp_err_t jetkvm_ota_set_update_api_url(const char *url)
@@ -1125,6 +1186,11 @@ esp_err_t jetkvm_ota_set_update_api_url(const char *url)
     } else if (!jetkvm_ota_validate_api_url(url)) {
         return ESP_ERR_INVALID_ARG;
     }
+#if JETKVM_NETBIRD
+    if (!owner_feed_allowed(url, JETKVM_OTA_DEFAULT_API_URL, JETKVM_OTA_OWNER_FINGERPRINT)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+#endif
     xSemaphoreTake(s_ota.lock, portMAX_DELAY);
     (void)snprintf(s_ota.config.update_api_url,
                    sizeof(s_ota.config.update_api_url), "%s", url);
@@ -1135,6 +1201,11 @@ esp_err_t jetkvm_ota_set_update_api_url(const char *url)
 
 esp_err_t jetkvm_ota_set_auto_update(bool enabled)
 {
+#if JETKVM_NETBIRD
+    if (enabled) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+#endif
     if (s_ota.lock == NULL) {
         return ESP_ERR_INVALID_STATE;
     }

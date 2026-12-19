@@ -101,7 +101,7 @@ typedef struct {
 #define JETKVM_OTA_DEFAULT_API_URL "https://api.jetkvm.com"
 
 typedef struct {
-    char update_api_url[JETKVM_OTA_API_URL_CAPACITY]; /**< never empty */
+    char update_api_url[JETKVM_OTA_API_URL_CAPACITY]; /**< empty until selected on owner builds */
     bool auto_update_enabled;
     bool include_prerelease;
 } jetkvm_ota_config_t;

@@ -20,3 +20,19 @@ endif()
 
 # The SKU marker is referenced by nothing, so tell the linker to keep it.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-u jetkvm_image_desc")
+
+if(JETKVM_NETBIRD)
+    if(JETKVM_MOCK_CLOUD_JWKS_URL)
+        message(FATAL_ERROR "The NetBird build cannot trust a bench release key")
+    endif()
+    if(NOT "${JETKVM_OTA_OWNER_FINGERPRINT}" STREQUAL "")
+        string(TOUPPER "${JETKVM_OTA_OWNER_FINGERPRINT}" root)
+        string(LENGTH "${root}" digits)
+        if(NOT digits EQUAL 40 OR NOT root MATCHES "^[0-9A-F]+$" OR
+           root STREQUAL "95A08E7462C7E6157D8EEA2071E006566B35DE9E" OR
+           root STREQUAL "AF5A36A993D828FEFE7C18C2D1B9856C26A79E95")
+            message(FATAL_ERROR "Expected a distinct owner OpenPGP v4 primary fingerprint")
+        endif()
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE JETKVM_OTA_OWNER_FINGERPRINT="${root}")
+    endif()
+endif()
