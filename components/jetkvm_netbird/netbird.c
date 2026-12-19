@@ -11,7 +11,7 @@
 #include "hal/usb_serial_jtag_ll.h"
 #include "jetkvm_usb_debugging.h"
 #include "jetkvm_time_sync.h"
-#include <arpa/inet.h>
+#include "lwip/sockets.h"
 #include "netbird_lite.h"
 #include "nvs.h"
 #include "sdkconfig.h"
