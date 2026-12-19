@@ -15,9 +15,11 @@ if(NOT actual STREQUAL digest)
     message(FATAL_ERROR "Unexpected netbird-lite source archive")
 endif()
 file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${CMAKE_BINARY_DIR}")
-execute_process(COMMAND "${GIT_EXECUTABLE}" apply "${CMAKE_SOURCE_DIR}/patches/netbird-lite-idf6.patch"
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${CMAKE_BINARY_DIR}"
+    "${GIT_EXECUTABLE}" apply "${CMAKE_SOURCE_DIR}/patches/netbird-lite-idf6.patch"
     WORKING_DIRECTORY "${root}" RESULT_VARIABLE result)
-if(NOT result EQUAL 0)
+file(READ "${root}/components/netbird_lite/src/nbl_wg.c" wireguard_source)
+if(NOT result EQUAL 0 OR NOT wireguard_source MATCHES "!jetkvm_netbird_packet")
     message(FATAL_ERROR "NetBird compatibility patch failed")
 endif()
 list(APPEND EXTRA_COMPONENT_DIRS "${root}/components/netbird_lite")

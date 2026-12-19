@@ -10,6 +10,7 @@
 #include "freertos/task.h"
 #include "hal/usb_serial_jtag_ll.h"
 #include "jetkvm_usb_debugging.h"
+#include "jetkvm_time_sync.h"
 #include <arpa/inet.h>
 #include "netbird_lite.h"
 #include "nvs.h"
@@ -39,6 +40,12 @@ bool jetkvm_netbird_packet(const uint8_t *h, size_t len)
 {
     return atomic_load(&synced) && !atomic_load(&removing) &&
            nb_allowed(h, len, config.peer, CONFIG_WEBRTC_TRANSPORT_HTTP_PORT);
+}
+
+bool jetkvm_netbird_reply(const uint8_t *peer, uint16_t port)
+{
+    return atomic_load(&synced) && !atomic_load(&removing) &&
+           port == CONFIG_WEBRTC_TRANSPORT_HTTP_PORT && !memcmp(peer, config.peer, 4);
 }
 
 bool jetkvm_netbird_address(uint8_t ipv4[4])
@@ -82,6 +89,7 @@ static bool store(bool erase)
 
 static esp_err_t start(const char *key)
 {
+    (void)jetkvm_time_sync_wait(pdMS_TO_TICKS(2500));
     return nbl_start(&(nbl_config_t){.management_url = config.origin,
                                     .setup_key = key, .hostname = "jetkvm-mini"});
 }

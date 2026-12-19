@@ -78,11 +78,12 @@
      if (nbl_box_precompute(p->shared, p->pub, C.priv) < 0) {
          return;
      }
-@@ -897,6 +901,8 @@
+@@ -897,6 +901,9 @@
 
  static void apply_map(const nbl_netmap_t *nm)
  {
 +    extern void jetkvm_netbird_admit(bool ready, uint32_t ip);
++    if (C.have_serial && nm->serial < C.serial) return;
 +    jetkvm_netbird_admit(false, C.my_ip);
      /* the address first, as the official client does: it may change without a new serial */
      if (nm->has_peer_config) {
@@ -217,6 +218,22 @@
              count(&s_acl_drop);
              pbuf_free(p);
              return ERR_OK;
+@@ -134,7 +136,14 @@
+ {
+     uint8_t h[NBL_ACL_HDR_MAX];
+     u16_t len = pbuf_copy_partial(p, h, sizeof(h), 0);
+-    nbl_acl_track(&s_acl, h, len, now_s());
++    /* A reply must not create a conntrack exception to a later policy revocation. */
++    if (len < 40 || h[0] != 0x45 || h[9] != 6 || (h[6] & 0x3f) || h[7]) return ERR_RTE;
++    uint32_t dst;
++    memcpy(&dst, h + 16, sizeof(dst));
++    uint16_t port = (uint16_t)(h[20] << 8 | h[21]);
++    extern bool jetkvm_netbird_reply(const uint8_t *, uint16_t);
++    if (!jetkvm_netbird_reply(h + 16, port) ||
++        !nbl_acl_match(s_rules, s_nrules, dst, 6, true, port)) return ERR_RTE;
+     return s_wg_output(n, p, ipaddr);
+ }
+
 --- a/components/netbird_lite/CMakeLists.txt
 +++ b/components/netbird_lite/CMakeLists.txt
 @@ -77,3 +77,9 @@
