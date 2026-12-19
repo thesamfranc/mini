@@ -107,10 +107,10 @@ static void command(char *line, esp_err_t *saved, bool *attempted)
         nbl_status_t s;
         nbl_get_status(&s);
         printf("NB1 saved=%d wifi=%d state=%d relay=%d peers=%d rules=%d ip=%s"
-               " signal=%d visible=%d received=%d blocked=%d mtu=%d reconnects=%lu\n",
+               " signal=%d visible=%d received=%d blocked=%d mtu=%d reconnects=%lu idle=%d dnsport=%d\n",
                *saved == ESP_OK, station_ready(), s.state, s.relay_up, s.peers_up,
                s.acl_rules, s.ip, s.signal_up, s.map_peers, s.map_rules, s.map_blocked,
-               s.mtu, (unsigned long)s.relay_reconnects);
+               s.mtu, (unsigned long)s.relay_reconnects, s.idle_peers, s.forwarder_port);
         fflush(stdout);
     } else if (!strcmp(line, "NB1 forget")) {
         atomic_store(&removing, true);

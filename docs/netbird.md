@@ -28,18 +28,27 @@ port or router service is needed.
 [netbird-lite 0.3.0](https://github.com/insight-it-gmbh/netbird-esp32/tree/3d416effdd8978b7388ccfba22440bfe13cbcec5)
 uses IPv4, a one-use setup key and the first rels:// relay. The controller
 must use that relay too. No direct ICE, overlay DNS, routes, SSO or Rosenpass.
-The client reports 0.44.0+netbird-lite.0.3.0. Check policy compatibility
-before enrollment. Limit maps to four visible peers and 32 rules. Use a
-single destination port. Never relax access or posture requirements to
-accommodate the prototype.
+This fork implements a **relay-only responder** with wire compatibility
+`0.59.0+mini.netbirdlite.0.3.0`. It is not the official desktop client.
+Never use the compatibility version as evidence of a patched desktop
+client or to satisfy a minimum-version security policy. Limit the map to
+four peers and 32 inbound rules. The decoder understands port ranges,
+but the device filter still permits only the HTTP port. Configure a
+single destination port. Keep access and posture requirements intact.
 
-On [NetBird 0.82.0](https://github.com/netbirdio/netbird/blob/v0.82.0/management/internals/controllers/network_map/controller/controller.go#L1206-L1252)
-one client below 0.59.0 can change the account-wide DNS forwarder port
-from 22054 to 5353 even in an isolated group. Check an existing domain
-resource on another peer before and after registration. Test in a separate
-account if a change is unacceptable. Keep the actual client version. Newer
-versions advertise capabilities including lazy connections that this client
-does not implement.
+[NetBird 0.82.0](https://github.com/netbirdio/netbird/blob/v0.82.0/management/internals/controllers/network_map/controller/controller.go#L1206-L1252)
+selects the DNS forwarder port across the account. This version meets the
+0.59.0 threshold for 22054. Another old or unversioned peer can still
+trigger 5353. The Mini observes the advertised port for diagnostics only.
+It neither queries nor serves the overlay DNS forwarder. Compare an
+existing domain resource on another peer before and after registration.
+Use a separate test account for initial validation.
+
+In on-demand mode the Mini waits for a verified controller OFFER on
+Signal, opens its WireGuard peer and answers via the shared relay.
+An authenticated GO_IDLE removes that session. There are no outbound
+connections to wake a peer from the Mini. Management can select an eager
+connection, in which case the device also initiates offers.
 
 ## Enrollment and operation
 
@@ -58,13 +67,17 @@ does not implement.
    fresh single-use key with a short expiry. The device never echoes the
    request. A starting acknowledgement means only that tasks started.
 4. Check status and the management console. State 4 means a network map
-   arrived. Expect relay=1 and a live peer. State 1 waits for time, 2 and
+   arrived. Expect relay=1. State 1 waits for time, 2 and
    3 connect and log in, 5 retries and 6 reports a fatal error. The IP
    includes its prefix. Check `signal=1`, `visible=1` (remote peers),
    `received` (raw firewall rules), `rules` (installed inbound entries)
    and `blocked=0`. A malformed or truncated map can block access even in
    state 4. A zero block flag alone does not grant access. Check `mtu`
    (1280 unless the server supplies 577–1420) and relay `reconnects`.
+   With an idle controller, `idle=1 peers=0` is normal. Trigger a read
+   from the controller and check for `idle=0 peers=1`. Verify another
+   read after idle and a full reconnect. Check `dnsport=22054` against
+   the account baseline. Zero means missing or invalid data.
    Treat counters as last observations during outages.
    Use the address without the prefix in
    `http://<overlay-ip>/api/mcp`, `/api/rpc` and `/api/screenshot`.

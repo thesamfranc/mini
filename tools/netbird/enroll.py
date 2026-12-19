@@ -47,7 +47,7 @@ def main():
             line = port.readline(512).strip()
             if re.fullmatch(
                 rb"NB1 (saved=[01] wifi=[01] state=\d+ relay=[01] peers=\d+ rules=\d+ ip=[0-9./]*"
-                rb"( signal=[01] visible=\d+ received=\d+ blocked=[01] mtu=\d+ reconnects=\d+)?"
+                rb"( signal=[01] visible=\d+ received=\d+ blocked=[01] mtu=\d+ reconnects=\d+( idle=\d+ dnsport=\d+)?)?"
                 rb"|starting|removed|[a-z-]+-error|refused)", line
             ):
                 print(line.decode())

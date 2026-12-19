@@ -14,13 +14,71 @@
      size_t n = strlen(src);
 --- a/components/netbird_lite/src/nbl_ctrl.c
 +++ b/components/netbird_lite/src/nbl_ctrl.c
-@@ -1,4 +1,5 @@
+@@ -1,6 +1,8 @@
  // SPDX-License-Identifier: Apache-2.0
 +// Modified for the JetKVM Mini W ESP-IDF 6 profile.
  // Control plane: management (login/sync), signal (offer/answer), peer table, wiring to relay and WireGuard.
  #include <arpa/inet.h>
++#include <stdatomic.h>
  #include <stdlib.h>
-@@ -167,6 +168,8 @@
+ #include <string.h>
+ #include <sys/socket.h>
+@@ -33,34 +35,10 @@
+
+ static const char *TAG = "nbl";
+
+-/* NetBird version we report: PeerSystemMeta.netbirdVersion (remote peers see it as
+- * RemotePeerConfig.agentVersion) and Body.netBirdVersion in signal messages (only logged there).
+- * The netbird-lite release travels as SemVer build metadata, which every upstream parser ignores
+- * when comparing (hashicorp/go-version, x/mod/semver; version.MeetsMinVersion and
+- * lazyconn.normalizeVersion cut at the first '-' and still parse "0.44.0+netbird"). A pre-release
+- * suffix such as "0.1.0-nbl" would fail every ">= x" constraint of hashicorp/go-version.
+- * Version gates of NetBird v0.80.0 that read it:
+- *
+- *   gate (upstream source)                                       needs          with 0.44.0+...
+- *   skip the deprecated SyncResponse.remotePeers duplicate       >= 0.29.3      skipped (smaller sync)
+- *     (management/internals/shared/grpc/conversion.go)
+- *   remote peers use lazy connections towards us                >= 0.45.0      no: permanent connection
+- *     (client/internal/lazyconn/support.go via conn_mgr.go;                     (we implement neither
+- *     normalizeVersion strips v/a and everything after '-')                     lazy conns nor GO_IDLE)
+- *   port ranges in firewall rules                                >= 0.48.0      no: the server sends
+- *     (shared/management/types/firewall_helpers.go, legacynmap)                 single ports only and
+- *                                                                               DROPS ranges (start !=
+- *                                                                               end) for this peer
+- *   DNS forwarder port 22054 for the whole account               all >= 0.59.0  account stays on 5353
+- *     (network_map/controller/controller.go, x/mod/semver)                      (compatibility path)
+- *   native SSH companion rule 22022 (firewall_helpers.go)        >= 0.60.0      no (no SSH server)
+- *   remote jobs (management/server/peer.go)                      >= 0.64.0      rejected (not supported)
+- *   posture check "NetBird version" (admin-configured)           >= minimum     passes up to 0.44.0
+- *
+- * "development", "dev-" and "ci-" versions pass every gate, so they must not be used. Re-check
+- * this table when upstream adds gates (grep NewConstraint, MeetsMinVersion, semver.Compare). */
+-#define NBL_LITE_VERSION NETBIRD_LITE_VERSION
+-#define NBL_VERSION "0.44.0+netbird-lite." NBL_LITE_VERSION
++/* Management compares the SemVer core for lazy peers, port ranges and the
++ * DNS forwarder port. The build identifier distinguishes this relay endpoint. */
++#define NBL_VERSION "0.59.0+mini.netbirdlite." NETBIRD_LITE_VERSION
++_Static_assert(sizeof(NBL_VERSION) <= sizeof(((management_PeerSystemMeta *)0)->netbirdVersion), "NetBird version too long");
+
+ #define MAX_PEERS CONFIG_NBL_MAX_PEERS
+ #define OFFER_EVERY_US (15LL * 1000000)
+@@ -90,6 +68,7 @@
+     uint8_t relay_id[NBL_RELAY_ID_LEN];
+     int wg_slot;
+     uint32_t ip4;
++    bool lazy;
+     bool remote_known;   /* offer or answer received from the remote peer */
+     bool need_answer;    /* offer received: answered from the session loop once our relay is up */
+     char remote_relay[RELAY_ADDR_CAP];
+@@ -142,6 +121,7 @@
+     uint32_t my_ip;
+     uint8_t my_prefix;
+     bool ip_set;
++    bool lazy_enabled;
+     nbl_acl_rule_t *acl_pending; /* a rule set nbl_acl_set() refused, retried by tick() */
+     int acl_pending_n;
+
+@@ -167,6 +147,8 @@
 
  static void set_state(nbl_state_t s)
  {
@@ -29,7 +87,7 @@
      C.st.state = s;
      st_publish();
  }
-@@ -380,6 +383,7 @@
+@@ -380,6 +362,7 @@
                  return -1;
              }
              if (!C.registered) {
@@ -37,7 +95,7 @@
                  reg_flag_set(true);
                  ESP_LOGI(TAG, "Peer registered, the setup key is no longer sent");
              }
-@@ -387,30 +391,30 @@
+@@ -387,30 +370,30 @@
          }
          free(resp);
          if (rc != -3) {
@@ -74,7 +132,66 @@
          ESP_LOGW(TAG, "%s", C.st.last_error);
          st_publish();
          return -1;
-@@ -660,7 +664,7 @@
+@@ -481,6 +464,39 @@
+     }
+     ESP_LOGI(TAG, "Signal -> %.8s: %s (%u B, rc %d)", p->key, type == signalexchange_Body_Type_OFFER ? "OFFER" : "ANSWER",
+              (unsigned)o, rc);
++}
++
++static atomic_uint active_tags;
++
++static bool peer_wake(peer_t *p)
++{
++    if (p->wg_slot >= 0) return true;
++    unsigned idx = (unsigned)(p - C.peers);
++    p->wg_slot = nbl_wg_add_peer(p->key, p->ip4, 32, idx + 1);
++    if (p->wg_slot < 0) return false;
++    atomic_fetch_or(&active_tags, 1u << idx);
++    return true;
++}
++
++static void peer_sleep(peer_t *p)
++{
++    atomic_fetch_and(&active_tags, ~(1u << (p - C.peers)));
++    p->need_answer = p->remote_known = p->up = p->wg_requested = false;
++    p->offers = 0;
++    p->remote_relay[0] = 0;
++    if (p->wg_slot >= 0 && nbl_wg_remove_peer(p->wg_slot) != ESP_OK) {
++        C.restart = true;
++    }
++    p->wg_slot = -1;
++}
++
++static void peer_mode(peer_t *p, const nbl_nm_peer_t *np)
++{
++    bool lazy = np->lazy_state == 1 || (np->lazy_state == 0 && C.lazy_enabled);
++    if (p->ip4 != np->ip4 || lazy != p->lazy) peer_sleep(p);
++    p->lazy = lazy;
++    p->ip4 = np->ip4;
++    if (!lazy && !peer_wake(p)) C.restart = true;
+ }
+
+ static void sig_on_msg(void *ctx, const uint8_t *msg, size_t len)
+@@ -521,6 +537,9 @@
+         return;
+     }
+     switch (b.type) {
++    case signalexchange_Body_Type_GO_IDLE:
++        if (p->lazy) peer_sleep(p);
++        break;
+     case signalexchange_Body_Type_OFFER:
+     case signalexchange_Body_Type_ANSWER:
+         ESP_LOGI(TAG, "%s from %.8s (version %s, relay %s)", b.type == signalexchange_Body_Type_OFFER ? "OFFER" : "ANSWER",
+@@ -534,6 +553,8 @@
+             ESP_LOGW(TAG, "Peer %.8s announced no relay server, no path to it", key);
+             break;
+         }
++        /* Only an authenticated OFFER can open a dormant responder. */
++        if (p->wg_slot < 0 && (b.type != signalexchange_Body_Type_OFFER || !peer_wake(p))) break;
+         memcpy(p->remote_relay, relay, sizeof(p->remote_relay));
+         p->remote_known = true;
+         if (b.type == signalexchange_Body_Type_OFFER) {
+@@ -660,7 +681,7 @@
          if (C.sig_state != SIG_OPENING || strcmp(C.sig_open_host, C.sig_host) != 0 || C.sig_open_port != C.sig_port) {
              nbl_h2_free(h); /* no longer wanted */
          } else if (!h) {
@@ -83,7 +200,7 @@
              sig_fail("connection failed");
          } else {
              C.sig = h;
-@@ -723,11 +727,11 @@
+@@ -723,11 +744,11 @@
      char host[HOST_CAP];
      int port;
      if (proto != 0 && proto != 3 /* HTTPS */) {
@@ -97,7 +214,36 @@
          return;
      }
      if (!strcmp(host, C.sig_host) && port == C.sig_port) {
-@@ -815,7 +819,7 @@
+@@ -767,7 +788,7 @@
+ static int wg_tx(int tag, const uint8_t *pkt, size_t len)
+ {
+     int i = tag - 1;
+-    if (i < 0 || i >= MAX_PEERS || !C.peers[i].used) {
++    if (i < 0 || i >= MAX_PEERS || !(atomic_load(&active_tags) & (1u << i))) {
+         return -1;
+     }
+     return nbl_relay_send(C.peers[i].relay_id, pkt, len);
+@@ -776,7 +797,7 @@
+ static void relay_rx(const uint8_t src_id[NBL_RELAY_ID_LEN], const uint8_t *wg, size_t len)
+ {
+     for (int i = 0; i < MAX_PEERS; i++) {
+-        if (C.peers[i].used && !memcmp(C.peers[i].relay_id, src_id, NBL_RELAY_ID_LEN)) {
++        if ((atomic_load(&active_tags) & (1u << i)) && !memcmp(C.peers[i].relay_id, src_id, NBL_RELAY_ID_LEN)) {
+             nbl_wg_rx(i + 1, wg, len);
+             return;
+         }
+@@ -786,9 +807,7 @@
+ static void peer_remove(peer_t *p)
+ {
+     ESP_LOGI(TAG, "Peer %.8s removed", p->key);
+-    if (nbl_wg_remove_peer(p->wg_slot) != ESP_OK) {
+-        ESP_LOGW(TAG, "WireGuard slot of peer %.8s not freed", p->key); /* inert: its tag is unused now */
+-    }
++    peer_sleep(p);
+     memset(p, 0, sizeof(*p));
+ }
+
+@@ -815,58 +834,36 @@
      memcpy(p->pub, pub, 32);
      p->ip4 = np->ip4;
      p->wg_slot = -1;
@@ -106,7 +252,41 @@
      if (nbl_box_precompute(p->shared, p->pub, C.priv) < 0) {
          return;
      }
-@@ -855,18 +859,20 @@
+-    p->used = true; /* set before wg_add: relay RX and WireGuard TX may use the entry right away */
+-    p->wg_slot = nbl_wg_add_peer(p->key, p->ip4, 32, idx + 1);
+-    if (p->wg_slot < 0) {
+-        ESP_LOGE(TAG, "Failed to add WireGuard peer %.8s", p->key);
+-        memset(p, 0, sizeof(*p));
+-        return;
+-    }
++    p->used = true;
++    peer_mode(p, np);
+     char ipbuf[16];
+     inet_ntop(AF_INET, &p->ip4, ipbuf, sizeof(ipbuf));
+     ESP_LOGI(TAG, "Peer %.8s added (%s)", p->key, ipbuf);
+ }
+
+-/* The overlay address of a known peer changed: its WireGuard peer is re-added with the new
+- * allowed IP in the same table slot, so tag, relay ID and the signaling state (remote relay,
+- * pending answer) stay valid; tick() connects it again. */
+-static void peer_readd(peer_t *p, uint32_t ip4)
+-{
+-    char ipbuf[16];
+-    inet_ntop(AF_INET, &ip4, ipbuf, sizeof(ipbuf));
+-    ESP_LOGI(TAG, "Peer %.8s moved to %s", p->key, ipbuf);
+-    nbl_wg_remove_peer(p->wg_slot); /* if this fails, nbl_wg_add_peer() replaces the old entry */
+-    p->ip4 = ip4;
+-    p->up = false;
+-    p->wg_requested = false;
+-    p->wg_slot = nbl_wg_add_peer(p->key, ip4, 32, (int)(p - C.peers) + 1);
+-    if (p->wg_slot < 0) {
+-        ESP_LOGE(TAG, "Failed to re-add WireGuard peer %.8s", p->key);
+-        memset(p, 0, sizeof(*p));
+-    }
+-}
+-
+ static void apply_peerconfig(const char *address, int32_t mtu_cfg)
+ {
      uint32_t ip;
      int pfx;
      if (!nbl_nm_parse_ip4(address, &ip, &pfx) || pfx < 1) {
@@ -130,13 +310,15 @@
      C.my_ip = ip;
      C.my_prefix = (uint8_t)pfx;
      C.ip_set = true;
-@@ -897,6 +903,13 @@
+@@ -897,6 +894,15 @@
 
  static void apply_map(const nbl_netmap_t *nm)
  {
 +    extern void jetkvm_netbird_admit(bool ready, uint32_t ip);
 +    if (C.have_serial && nm->serial < C.serial) return;
 +    jetkvm_netbird_admit(false, C.my_ip);
++    if (nm->has_peer_config) C.lazy_enabled = nm->lazy_enabled;
++    C.st.forwarder_port = nm->forwarder_port;
 +    C.st.map_peers = nm->peers_total;
 +    C.st.map_rules = nm->fw_total;
 +    C.st.map_blocked = nm->peers_total > MAX_PEERS || nm->peers_unusable ||
@@ -144,7 +326,18 @@
      /* the address first, as the official client does: it may change without a new serial */
      if (nm->has_peer_config) {
          apply_peerconfig(nm->address, nm->mtu);
-@@ -949,7 +962,7 @@
+@@ -927,8 +933,8 @@
+         }
+         if (!np) {
+             peer_remove(p);
+-        } else if (np->ip4 != p->ip4) {
+-            peer_readd(p, np->ip4);
++        } else {
++            peer_mode(p, np);
+         }
+     }
+     for (int j = 0; j < nm->n_peers; j++) {
+@@ -949,7 +955,7 @@
      }
      C.st.peers = n;
 
@@ -153,7 +346,7 @@
      ESP_LOGI(TAG, "Network map (serial %lu): %d peer(s), %d ACL entr%s from %d firewall rule(s): %d not "
                    "applicable, %d malformed",
               (unsigned long)nm->serial, n, nm->n_rules, nm->n_rules == 1 ? "y" : "ies", nm->fw_total, nm->fw_skipped,
-@@ -982,6 +995,7 @@
+@@ -982,6 +988,7 @@
      nm->max_rules = CONFIG_NBL_MAX_RULES;
      nm->own_key = C.pub_b64;
      if (nbl_netmap_decode(pt, len, nm) < 0) {
@@ -161,7 +354,7 @@
          ESP_LOGW(TAG, "Cannot decode SyncResponse: %s", nm->error ? nm->error : "?");
          goto done;
      }
-@@ -1016,6 +1030,7 @@
+@@ -1016,6 +1023,7 @@
       * message and freed right after the callback (nbl_grpc_rx_feed). No second 48 KB copy. */
      const uint8_t *pt = mgmt_open((uint8_t *)msg, len, &pl);
      if (!pt) {
@@ -169,7 +362,31 @@
          ESP_LOGW(TAG, "Cannot decrypt sync message");
          return;
      }
-@@ -1104,6 +1119,7 @@
+@@ -1075,17 +1083,22 @@
+         nbl_relay_get_instance(inst, sizeof(inst));
+     }
+     int up = 0;
++    C.st.idle_peers = 0;
+     for (int i = 0; i < MAX_PEERS; i++) {
+         peer_t *p = &C.peers[i];
+         if (!p->used) {
+             continue;
+         }
++        if (p->wg_slot < 0) {
++            C.st.idle_peers++;
++            continue;
++        }
+         p->up = nbl_wg_peer_up(p->wg_slot);
+         up += p->up;
+         if (p->up) {
+             continue;
+         }
+-        if (relay && C.sig_state == SIG_UP && (p->offers == 0 || now - p->last_offer_us > OFFER_EVERY_US)) {
++        if (!p->lazy && relay && C.sig_state == SIG_UP && (p->offers == 0 || now - p->last_offer_us > OFFER_EVERY_US)) {
+             ESP_LOGI(TAG, "OFFER to %.8s", p->key);
+             sig_send_body(p, signalexchange_Body_Type_OFFER);
+             p->last_offer_us = now;
+@@ -1104,6 +1117,7 @@
          C.st.acl_rules = C.acl_pending_n;
          free(C.acl_pending);
          C.acl_pending = NULL;
@@ -177,7 +394,7 @@
      }
 
      nbl_relay_stats_t rs;
-@@ -1142,6 +1158,8 @@
+@@ -1142,6 +1156,8 @@
 
  static void session_end(void)
  {
@@ -186,7 +403,7 @@
      sig_drop(); /* before the management connection: it may be shared */
      C.sig_state = SIG_IDLE;
      C.sync_s = NULL;
-@@ -1165,7 +1183,7 @@
+@@ -1165,7 +1181,7 @@
      set_state(NBL_CONNECTING);
      C.mgmt = nbl_h2_open(C.mgmt_host, C.mgmt_port, 15000);
      if (!C.mgmt) {
@@ -327,12 +544,320 @@
  // netbird-lite: lightweight NetBird client for ESP32 (ESP-IDF >= 5.4)
  //
  //   Management (gRPC/HTTP2, NaCl box) -> login/sync -> peers, relay token, firewall rules
-@@ -66,6 +67,8 @@
+@@ -7,16 +8,10 @@
+ //   WireGuard  (wireguard-lwip)       -> lwIP netif with the NetBird address
+ //
+ // Not included: ICE/STUN/TURN (all traffic goes through the relay), SSH, DNS, routes, Rosenpass,
+-// lazy connections, IPv6, SSO login (setup keys only).
++// IPv6, SSO login (setup keys only).
+ //
+ // Relay: one relay connection, to the first rels:// URL that management announces. Remote peers
+ // must be connected to the same relay instance; there is no second relay connection.
+-//
+-// Version: the device reports NetBird version 0.44.0 with the netbird-lite release as build
+-// metadata ("0.44.0+netbird-lite.0.3.0"). Official peers therefore keep a permanent connection
+-// (no lazy connections, which need >= 0.45.0), and the management server sends firewall rules
+-// without port ranges (>= 0.48.0): a policy port range other than a single port does not reach
+-// the device, and its traffic stays blocked. See NBL_VERSION in src/nbl_ctrl.c.
+ //
+ // Inbound firewall: inbound ACCEPT and DROP rules are enforced; a rule that cannot be converted
+ // exactly is skipped, never widened. If a DROP rule cannot be applied, no inbound traffic is
+@@ -66,6 +61,8 @@
      char ip[20];           /* NetBird address "a.b.c.d/p", empty until the first sync */
      char last_error[96];
      bool signal_up, relay_up;
-+    int map_peers, map_rules, mtu;
++    int map_peers, map_rules, mtu, idle_peers, forwarder_port;
 +    bool map_blocked;
      int peers;             /* remote peers in the network map (at most CONFIG_NBL_MAX_PEERS) */
      int peers_up;          /* of those, peers with a valid WireGuard keypair */
      int acl_rules;         /* inbound firewall entries in effect */
+--- a/components/netbird_lite/proto/nbl_mgmt.proto
++++ b/components/netbird_lite/proto/nbl_mgmt.proto
+@@ -1,4 +1,4 @@
+-// Minimal subset of NetBird shared/management/proto/management.proto (v0.80.0).
++// Minimal subset of NetBird shared/management/proto/management.proto (v0.82.0, modified for JetKVM Mini W).
+ // Field numbers, types and field names match the original to keep the wire format compatible
+ // (enum value names carry an RP_/RD_/RA_ prefix for C, PortRange is PortInfo.Range upstream).
+ // Fields we do not need are left out on purpose: nanopb skips unknown fields when decoding.
+@@ -55,12 +55,14 @@
+
+ message PeerConfig {
+   string address = 1;
++  bool LazyConnectionEnabled = 6;
+   int32 mtu = 7;
+ }
+
+ message RemotePeerConfig {
+   string wgPubKey = 1;
+   repeated string allowedIps = 2;
++  int32 lazyState = 6;
+ }
+
+ enum RuleProtocol {
+@@ -105,11 +107,16 @@
+   repeated bytes sourcePrefixes = 9;
+ }
+
++message DNSConfig {
++  int64 ForwarderPort = 4;
++}
++
+ message NetworkMap {
+   uint64 Serial = 1;
+   PeerConfig peerConfig = 2;
+   repeated RemotePeerConfig remotePeers = 3;
+   bool remotePeersIsEmpty = 4;
++  DNSConfig DNSConfig = 6;
+   repeated FirewallRule FirewallRules = 8;
+   bool firewallRulesIsEmpty = 9;
+ }
+--- a/components/netbird_lite/proto_gen/nbl_mgmt.pb.c
++++ b/components/netbird_lite/proto_gen/nbl_mgmt.pb.c
+@@ -1,3 +1,4 @@
++// Modified for the JetKVM Mini W ESP-IDF 6 profile.
+ /* Automatically generated nanopb constant definitions */
+ /* Generated by nanopb-0.4.9.1 */
+
+@@ -45,6 +46,9 @@
+ PB_BIND(management_FirewallRule, management_FirewallRule, AUTO)
+
+
++PB_BIND(management_DNSConfig, management_DNSConfig, AUTO)
++
++
+ PB_BIND(management_NetworkMap, management_NetworkMap, AUTO)
+
+
+--- a/components/netbird_lite/proto_gen/nbl_mgmt.pb.h
++++ b/components/netbird_lite/proto_gen/nbl_mgmt.pb.h
+@@ -1,3 +1,4 @@
++// Modified for the JetKVM Mini W ESP-IDF 6 profile.
+ /* Automatically generated nanopb header */
+ /* Generated by nanopb-0.4.9.1 */
+
+@@ -83,12 +84,14 @@
+
+ typedef struct _management_PeerConfig {
+     pb_callback_t address;
++    bool LazyConnectionEnabled;
+     int32_t mtu;
+ } management_PeerConfig;
+
+ typedef struct _management_RemotePeerConfig {
+     pb_callback_t wgPubKey;
+     pb_callback_t allowedIps;
++    int32_t lazyState;
+ } management_RemotePeerConfig;
+
+ typedef struct _management_PortRange {
+@@ -116,12 +119,18 @@
+     pb_callback_t sourcePrefixes;
+ } management_FirewallRule;
+
++typedef struct _management_DNSConfig {
++    int64_t ForwarderPort;
++} management_DNSConfig;
++
+ typedef struct _management_NetworkMap {
+     uint64_t Serial;
+     bool has_peerConfig;
+     management_PeerConfig peerConfig;
+     pb_callback_t remotePeers;
+     bool remotePeersIsEmpty;
++    bool has_DNSConfig;
++    management_DNSConfig DNSConfig;
+     pb_callback_t FirewallRules;
+     bool firewallRulesIsEmpty;
+ } management_NetworkMap;
+@@ -173,6 +182,7 @@
+ #define management_FirewallRule_Direction_ENUMTYPE management_RuleDirection
+ #define management_FirewallRule_Action_ENUMTYPE management_RuleAction
+ #define management_FirewallRule_Protocol_ENUMTYPE management_RuleProtocol
++
+
+
+
+@@ -187,12 +197,13 @@
+ #define management_HostConfig_init_default       {{{NULL}, NULL}, 0}
+ #define management_RelayConfig_init_default      {{{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}}
+ #define management_NetbirdConfig_init_default    {false, management_HostConfig_init_default, false, management_RelayConfig_init_default}
+-#define management_PeerConfig_init_default       {{{NULL}, NULL}, 0}
+-#define management_RemotePeerConfig_init_default {{{NULL}, NULL}, {{NULL}, NULL}}
++#define management_PeerConfig_init_default       {{{NULL}, NULL}, 0, 0}
++#define management_RemotePeerConfig_init_default {{{NULL}, NULL}, {{NULL}, NULL}, 0}
+ #define management_PortRange_init_default        {0, 0}
+ #define management_PortInfo_init_default         {0, {0}}
+ #define management_FirewallRule_init_default     {{{NULL}, NULL}, _management_RuleDirection_MIN, _management_RuleAction_MIN, _management_RuleProtocol_MIN, {{NULL}, NULL}, false, management_PortInfo_init_default, 0, {{NULL}, NULL}}
+-#define management_NetworkMap_init_default       {0, false, management_PeerConfig_init_default, {{NULL}, NULL}, 0, {{NULL}, NULL}, 0}
++#define management_DNSConfig_init_default        {0}
++#define management_NetworkMap_init_default       {0, false, management_PeerConfig_init_default, {{NULL}, NULL}, 0, false, management_DNSConfig_init_default, {{NULL}, NULL}, 0}
+ #define management_SyncResponse_init_default     {false, management_NetbirdConfig_init_default, false, management_NetworkMap_init_default}
+ #define management_LoginResponse_init_default    {false, management_NetbirdConfig_init_default, false, management_PeerConfig_init_default}
+ #define management_Empty_init_zero               {0}
+@@ -203,12 +214,13 @@
+ #define management_HostConfig_init_zero          {{{NULL}, NULL}, 0}
+ #define management_RelayConfig_init_zero         {{{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}}
+ #define management_NetbirdConfig_init_zero       {false, management_HostConfig_init_zero, false, management_RelayConfig_init_zero}
+-#define management_PeerConfig_init_zero          {{{NULL}, NULL}, 0}
+-#define management_RemotePeerConfig_init_zero    {{{NULL}, NULL}, {{NULL}, NULL}}
++#define management_PeerConfig_init_zero          {{{NULL}, NULL}, 0, 0}
++#define management_RemotePeerConfig_init_zero    {{{NULL}, NULL}, {{NULL}, NULL}, 0}
+ #define management_PortRange_init_zero           {0, 0}
+ #define management_PortInfo_init_zero            {0, {0}}
+ #define management_FirewallRule_init_zero        {{{NULL}, NULL}, _management_RuleDirection_MIN, _management_RuleAction_MIN, _management_RuleProtocol_MIN, {{NULL}, NULL}, false, management_PortInfo_init_zero, 0, {{NULL}, NULL}}
+-#define management_NetworkMap_init_zero          {0, false, management_PeerConfig_init_zero, {{NULL}, NULL}, 0, {{NULL}, NULL}, 0}
++#define management_DNSConfig_init_zero           {0}
++#define management_NetworkMap_init_zero          {0, false, management_PeerConfig_init_zero, {{NULL}, NULL}, 0, false, management_DNSConfig_init_zero, {{NULL}, NULL}, 0}
+ #define management_SyncResponse_init_zero        {false, management_NetbirdConfig_init_zero, false, management_NetworkMap_init_zero}
+ #define management_LoginResponse_init_zero       {false, management_NetbirdConfig_init_zero, false, management_PeerConfig_init_zero}
+
+@@ -236,9 +248,11 @@
+ #define management_NetbirdConfig_signal_tag      3
+ #define management_NetbirdConfig_relay_tag       4
+ #define management_PeerConfig_address_tag        1
++#define management_PeerConfig_LazyConnectionEnabled_tag 6
+ #define management_PeerConfig_mtu_tag            7
+ #define management_RemotePeerConfig_wgPubKey_tag 1
+ #define management_RemotePeerConfig_allowedIps_tag 2
++#define management_RemotePeerConfig_lazyState_tag 6
+ #define management_PortRange_start_tag           1
+ #define management_PortRange_end_tag             2
+ #define management_PortInfo_port_tag             1
+@@ -251,10 +265,12 @@
+ #define management_FirewallRule_PortInfo_tag     6
+ #define management_FirewallRule_customProtocol_tag 8
+ #define management_FirewallRule_sourcePrefixes_tag 9
++#define management_DNSConfig_ForwarderPort_tag   4
+ #define management_NetworkMap_Serial_tag         1
+ #define management_NetworkMap_peerConfig_tag     2
+ #define management_NetworkMap_remotePeers_tag    3
+ #define management_NetworkMap_remotePeersIsEmpty_tag 4
++#define management_NetworkMap_DNSConfig_tag      6
+ #define management_NetworkMap_FirewallRules_tag  8
+ #define management_NetworkMap_firewallRulesIsEmpty_tag 9
+ #define management_SyncResponse_netbirdConfig_tag 1
+@@ -324,13 +340,15 @@
+
+ #define management_PeerConfig_FIELDLIST(X, a) \
+ X(a, CALLBACK, SINGULAR, STRING,   address,           1) \
++X(a, STATIC,   SINGULAR, BOOL,     LazyConnectionEnabled,   6) \
+ X(a, STATIC,   SINGULAR, INT32,    mtu,               7)
+ #define management_PeerConfig_CALLBACK pb_default_field_callback
+ #define management_PeerConfig_DEFAULT NULL
+
+ #define management_RemotePeerConfig_FIELDLIST(X, a) \
+ X(a, CALLBACK, SINGULAR, STRING,   wgPubKey,          1) \
+-X(a, CALLBACK, REPEATED, STRING,   allowedIps,        2)
++X(a, CALLBACK, REPEATED, STRING,   allowedIps,        2) \
++X(a, STATIC,   SINGULAR, INT32,    lazyState,         6)
+ #define management_RemotePeerConfig_CALLBACK pb_default_field_callback
+ #define management_RemotePeerConfig_DEFAULT NULL
+
+@@ -360,17 +378,24 @@
+ #define management_FirewallRule_DEFAULT NULL
+ #define management_FirewallRule_PortInfo_MSGTYPE management_PortInfo
+
++#define management_DNSConfig_FIELDLIST(X, a) \
++X(a, STATIC,   SINGULAR, INT64,    ForwarderPort,     4)
++#define management_DNSConfig_CALLBACK NULL
++#define management_DNSConfig_DEFAULT NULL
++
+ #define management_NetworkMap_FIELDLIST(X, a) \
+ X(a, STATIC,   SINGULAR, UINT64,   Serial,            1) \
+ X(a, STATIC,   OPTIONAL, MESSAGE,  peerConfig,        2) \
+ X(a, CALLBACK, REPEATED, MESSAGE,  remotePeers,       3) \
+ X(a, STATIC,   SINGULAR, BOOL,     remotePeersIsEmpty,   4) \
++X(a, STATIC,   OPTIONAL, MESSAGE,  DNSConfig,         6) \
+ X(a, CALLBACK, REPEATED, MESSAGE,  FirewallRules,     8) \
+ X(a, STATIC,   SINGULAR, BOOL,     firewallRulesIsEmpty,   9)
+ #define management_NetworkMap_CALLBACK pb_default_field_callback
+ #define management_NetworkMap_DEFAULT NULL
+ #define management_NetworkMap_peerConfig_MSGTYPE management_PeerConfig
+ #define management_NetworkMap_remotePeers_MSGTYPE management_RemotePeerConfig
++#define management_NetworkMap_DNSConfig_MSGTYPE management_DNSConfig
+ #define management_NetworkMap_FirewallRules_MSGTYPE management_FirewallRule
+
+ #define management_SyncResponse_FIELDLIST(X, a) \
+@@ -402,6 +427,7 @@
+ extern const pb_msgdesc_t management_PortRange_msg;
+ extern const pb_msgdesc_t management_PortInfo_msg;
+ extern const pb_msgdesc_t management_FirewallRule_msg;
++extern const pb_msgdesc_t management_DNSConfig_msg;
+ extern const pb_msgdesc_t management_NetworkMap_msg;
+ extern const pb_msgdesc_t management_SyncResponse_msg;
+ extern const pb_msgdesc_t management_LoginResponse_msg;
+@@ -420,6 +446,7 @@
+ #define management_PortRange_fields &management_PortRange_msg
+ #define management_PortInfo_fields &management_PortInfo_msg
+ #define management_FirewallRule_fields &management_FirewallRule_msg
++#define management_DNSConfig_fields &management_DNSConfig_msg
+ #define management_NetworkMap_fields &management_NetworkMap_msg
+ #define management_SyncResponse_fields &management_SyncResponse_msg
+ #define management_LoginResponse_fields &management_LoginResponse_msg
+@@ -435,6 +462,7 @@
+ /* management_SyncResponse_size depends on runtime parameters */
+ /* management_LoginResponse_size depends on runtime parameters */
+ #define MANAGEMENT_NBL_MGMT_PB_H_MAX_SIZE        management_LoginRequest_size
++#define management_DNSConfig_size                11
+ #define management_Empty_size                    0
+ #define management_LoginRequest_size             302
+ #define management_PeerSystemMeta_size           234
+--- a/components/netbird_lite/src/nbl_netmap.c
++++ b/components/netbird_lite/src/nbl_netmap.c
+@@ -1,3 +1,4 @@
++// Modified for the JetKVM Mini W ESP-IDF 6 profile.
+ // SPDX-License-Identifier: Apache-2.0
+ #include "nbl_netmap.h"
+
+@@ -183,6 +184,7 @@
+         nbl_nm_peer_t *p = &nm->peers[nm->n_peers++];
+         memcpy(p->key, pc.key, sizeof(p->key));
+         p->ip4 = pc.ip4;
++        p->lazy_state = rp.lazyState;
+     }
+     return true;
+ }
+@@ -262,8 +264,7 @@
+
+ /* Port selection as the official client reads it (client/internal/acl/manager.go): PortInfo
+  * unless it is empty (no selection, port 0 or the range 0-0, which the server sends for "all
+- * ports"), then the legacy Port string ("" = any port). Ranges need a NetBird version >= 0.48.0,
+- * so the server converts them for netbird-lite (single ports only, see NBL_VERSION). */
++ * ports"), then the legacy Port string ("" = any port). */
+ static bool rule_ports(const management_FirewallRule *fr, const rule_ctx_t *rc, uint16_t *p0, uint16_t *p1)
+ {
+     if (fr->has_PortInfo) {
+@@ -463,6 +464,9 @@
+         nm->serial = r.NetworkMap.Serial;
+         nm->has_peer_config = r.NetworkMap.has_peerConfig;
+         nm->mtu = r.NetworkMap.peerConfig.mtu;
++        nm->lazy_enabled = r.NetworkMap.peerConfig.LazyConnectionEnabled;
++        int64_t port = r.NetworkMap.DNSConfig.ForwarderPort;
++        nm->forwarder_port = port > 0 && port <= 65535 ? (int)port : 0;
+     }
+     if (nm->deny_lost) {
+         nm->n_rules = 0;
+--- a/components/netbird_lite/src/nbl_netmap.h
++++ b/components/netbird_lite/src/nbl_netmap.h
+@@ -1,3 +1,4 @@
++// Modified for the JetKVM Mini W ESP-IDF 6 profile.
+ // SPDX-License-Identifier: Apache-2.0
+ // Decoding of a decrypted management SyncResponse into what netbird-lite uses: signal and relay
+ // configuration, our address, the remote peers and the inbound firewall rules. Pure C on top of
+@@ -44,6 +45,7 @@
+ #define NBL_NM_MAX_SOURCES 4         /* IPv4 source prefixes per firewall rule (the server sends 1) */
+
+ typedef struct {
++    int32_t lazy_state;
+     char key[NBL_NM_KEY_CAP];
+     uint32_t ip4; /* overlay address (network byte order): the first IPv4 /32 in allowedIps */
+ } nbl_nm_peer_t;
+@@ -74,6 +76,8 @@
+     bool has_peer_config;
+     char address[NBL_NM_ADDR_CAP]; /* "" if absent or too long */
+     int32_t mtu;
++    bool lazy_enabled;
++    int forwarder_port;
+     int n_peers;            /* entries in peers[] */
+     int peers_total;        /* remote peers in the map, without our own key */
+     int peers_unusable;     /* of those: unreadable, or without a 44-character key or IPv4 /32 */
