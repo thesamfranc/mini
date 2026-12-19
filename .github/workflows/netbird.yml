@@ -1,0 +1,214 @@
+name: Mini W NetBird
+
+on:
+  push:
+    branches: [codex/netbird]
+  pull_request:
+    branches: [integration]
+  schedule:
+    - cron: '27 5 * * *'
+  workflow_dispatch:
+    inputs:
+      sync:
+        description: Integrate a clean, tested upstream update
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: netbird-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+env:
+  FORK: https://github.com/thesamfranc/mini.git
+  UPSTREAM: https://github.com/jetkvm/mini.git
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    if: github.repository == 'thesamfranc/mini'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tree: ${{ steps.plan.outputs.tree }}
+      main: ${{ steps.plan.outputs.main }}
+      upstream: ${{ steps.plan.outputs.upstream }}
+    steps:
+      - id: plan
+        env:
+          SYNC: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.sync) }}
+        run: |
+          git init -q --bare .
+          git fetch -q --no-tags "$FORK" "$GITHUB_SHA"
+          tree=$(git rev-parse "$GITHUB_SHA^{tree}")
+          if [[ $SYNC == true ]]; then
+            [[ $GITHUB_REF == refs/heads/integration ]]
+            git fetch -q --no-tags "$FORK" refs/heads/main:refs/heads/main refs/heads/integration:refs/heads/integration
+            [[ $(git rev-parse integration) == "$GITHUB_SHA" ]]
+            git fetch -q --no-tags "$UPSTREAM" refs/heads/main:refs/heads/upstream
+            main=$(git rev-parse main)
+            upstream=$(git rev-parse upstream)
+            git merge-base --is-ancestor "$main" "$upstream"
+            git merge-base --is-ancestor "$main" "$GITHUB_SHA"
+            if [[ $main == "$upstream" ]]; then
+              echo "Already current at $main" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if ! git diff --quiet "$main" "$upstream" -- .github AGENTS.md Dockerfile .dockerignore tools/netbird; then
+              echo '::error::Upstream CI, build or policy changes require manual review.'
+              exit 1
+            fi
+            if ! tree=$(git merge-tree --write-tree "$GITHUB_SHA" "$upstream"); then
+              echo '::error::Merge conflict. Resolve in a reviewed integration PR.'
+              exit 1
+            fi
+            echo "main=$main" >> "$GITHUB_OUTPUT"
+            echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+            echo "Upstream $main → $upstream" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          [[ $tree =~ ^[0-9a-f]{40}$ ]]
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          echo "Base $GITHUB_SHA, test tree $tree" >> "$GITHUB_STEP_SUMMARY"
+
+  check:
+    needs: plan
+    if: needs.plan.outputs.tree != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ['OFF', 'ON', host, ui]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TREE: ${{ needs.plan.outputs.tree }}
+      NEXT: ${{ needs.plan.outputs.upstream }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Materialize the exact test tree
+        run: |
+          git init -q .
+          git fetch -q --no-tags "$FORK" "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+          if [[ -n $NEXT ]]; then
+            git fetch -q --no-tags "$UPSTREAM" "$NEXT"
+            [[ $(git merge-tree --write-tree "$GITHUB_SHA" "$NEXT") == "$TREE" ]]
+            git read-tree --reset -u "$TREE"
+          fi
+          [[ $(git write-tree) == "$TREE" ]]
+      - name: Upstream host tests
+        if: matrix.target == 'host'
+        run: |
+          docker buildx build --target host-tests --build-arg TEST_RUN="$GITHUB_RUN_ID" \
+            --output type=local,dest="$RUNNER_TEMP/host" .
+          cd "$RUNNER_TEMP/host"
+          [[ $(cat host-tests.status) == 0 ]] || { tail -200 host-tests.log; exit 1; }
+          tail -10 host-tests.log
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: matrix.target == 'ui'
+        with:
+          node-version: 22.21.1
+      - name: UI and end-to-end suite checks
+        if: matrix.target == 'ui'
+        working-directory: frontend/jetkvm-ui
+        run: |
+          HUSKY=0 npm ci
+          npm run lint
+          npm run build:device -- --outDir dist-p4
+          npm run test:unit
+          npx tsc -p tsconfig.e2e.json --noEmit
+          npx oxlint --deny-warnings e2e
+          npm run format:check
+          node --test e2e/helpers/video-freeze.unit.ts
+      - name: NetBird and signed update tests
+        if: matrix.target == 'ON'
+        run: |
+          bash tools/netbird/test.sh
+          bash tools/netbird_ota_test.sh
+      - name: Build Wi-Fi image and verify OTA slot size
+        if: matrix.target == 'ON' || matrix.target == 'OFF'
+        run: |
+          docker buildx build --build-arg BOARD=wifi --build-arg VERSION=0.0.1 \
+            --build-arg NETBIRD="$TARGET" --output type=local,dest="$RUNNER_TEMP/image" .
+          mkdir "$RUNNER_TEMP/image/licenses"
+          cp LICENSE THIRD_PARTY_NOTICES.md "$RUNNER_TEMP/image/licenses/"
+          if [[ $TARGET == ON ]]; then
+            test -n "$(find work-netbird-notices -type f -size +0c -print -quit)"
+            cp -R work-netbird-notices "$RUNNER_TEMP/image/licenses/netbird"
+          fi
+          cd "$RUNNER_TEMP/image"
+          [[ -z $(find licenses -type l -print -quit) ]]
+          files=(jetkvm-mini.bin bootloader.bin partition-table.bin ota_data_initial.bin flasher_args.json)
+          for file in "${files[@]}"; do [[ -s $file && -f $file && ! -L $file ]]; done
+          size=$(stat -c %s jetkvm-mini.bin)
+          (( size <= 0x600000 ))
+          echo "NetBird $TARGET, $size bytes, $((0x600000-size)) free" >> "$GITHUB_STEP_SUMMARY"
+          printf 'tree=%s\nbase=%s\nupstream=%s\nnetbird=%s\n' "$TREE" "$GITHUB_SHA" "$NEXT" "$TARGET" > source.txt
+          sha256sum "${files[@]}" source.txt > SHA256SUMS
+          find licenses -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.target == 'ON' || matrix.target == 'OFF'
+        with:
+          name: wifi-netbird-${{ matrix.target }}-${{ env.TREE }}
+          path: |
+            ${{ runner.temp }}/image/jetkvm-mini.bin
+            ${{ runner.temp }}/image/bootloader.bin
+            ${{ runner.temp }}/image/partition-table.bin
+            ${{ runner.temp }}/image/ota_data_initial.bin
+            ${{ runner.temp }}/image/flasher_args.json
+            ${{ runner.temp }}/image/source.txt
+            ${{ runner.temp }}/image/SHA256SUMS
+            ${{ runner.temp }}/image/licenses/
+          if-no-files-found: error
+          retention-days: 14
+
+  sync:
+    needs: [plan, check]
+    if: >-
+      github.repository == 'thesamfranc/mini' && github.ref == 'refs/heads/integration' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.sync)) &&
+      needs.plan.outputs.upstream != ''
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Publish only the verified merge tree and its upstream parent
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIN: ${{ needs.plan.outputs.main }}
+          NEXT: ${{ needs.plan.outputs.upstream }}
+          TREE: ${{ needs.plan.outputs.tree }}
+        run: |
+          git init -q --bare .
+          gh auth setup-git --hostname github.com
+          git fetch -q --no-tags "$FORK" refs/heads/main:refs/heads/main refs/heads/integration:refs/heads/integration
+          [[ $(git rev-parse main) == "$MAIN" && $(git rev-parse integration) == "$GITHUB_SHA" ]]
+          git fetch -q --no-tags "$UPSTREAM" refs/heads/main:refs/heads/upstream
+          [[ $(git rev-parse upstream) == "$NEXT" ]]
+          git merge-base --is-ancestor "$MAIN" "$NEXT"
+          git diff --quiet "$MAIN" "$NEXT" -- .github AGENTS.md Dockerfile .dockerignore tools/netbird
+          api="repos/$GITHUB_REPOSITORY"
+          if git merge-base --is-ancestor "$NEXT" "$GITHUB_SHA"; then
+            merged=$GITHUB_SHA
+            [[ $(git rev-parse "$merged^{tree}") == "$TREE" ]]
+            git push "$FORK" "$NEXT:refs/heads/main"
+          else
+            stage="ci/netbird-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            gh api "$api/git/refs" -f ref="refs/heads/$stage" -f sha="$GITHUB_SHA" --silent
+            merged=$(gh api "$api/merges" -f base="$stage" -f head="$NEXT" --jq .sha)
+            [[ $merged =~ ^[0-9a-f]{40}$ ]]
+            git fetch -q --no-tags "$FORK" "refs/heads/$stage"
+            [[ $(git rev-parse FETCH_HEAD) == "$merged" && $(git rev-parse "$merged^{tree}") == "$TREE" ]]
+            git merge-base --is-ancestor "$GITHUB_SHA" "$merged"
+            git merge-base --is-ancestor "$NEXT" "$merged"
+            git push --atomic --force-with-lease="refs/heads/$stage:$merged" \
+              "$FORK" "$NEXT:refs/heads/main" "$merged:refs/heads/integration" ":refs/heads/$stage"
+          fi
+          [[ $(gh api "$api/git/ref/heads/main" --jq .object.sha) == "$NEXT" ]]
+          [[ $(gh api "$api/git/ref/heads/integration" --jq .object.sha) == "$merged" ]]
+          echo "Integrated $merged with tree $TREE" >> "$GITHUB_STEP_SUMMARY"
