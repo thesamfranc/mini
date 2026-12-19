@@ -113,6 +113,12 @@ include(cmake/configure_usb_camera.cmake)
 list(APPEND EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_LIST_DIR}/third_party/microlink/components"
     "${CMAKE_CURRENT_LIST_DIR}/third_party/esp_peer")
+option(JETKVM_NETBIRD "Mini W NetBird API profile" OFF)
+set(ENV{JETKVM_NETBIRD} OFF)
+if(JETKVM_NETBIRD)
+    set(ENV{JETKVM_NETBIRD} ON)
+    include(cmake/netbird.cmake)
+endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # "Trim" the build. Include the minimal set of components, main, and anything it depends on.
 idf_build_set_property(MINIMAL_BUILD ON)

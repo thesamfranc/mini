@@ -9,6 +9,11 @@ set(_jetkvm_main_priv_requires
         esp_app_format esp_driver_gpio esp_system
         heap nvs_flash)
 
+if("$ENV{JETKVM_NETBIRD}" STREQUAL "ON")
+    list(REMOVE_ITEM _jetkvm_main_priv_requires jetkvm_tailscale jetkvm_wireguard)
+    list(APPEND _jetkvm_main_priv_requires jetkvm_netbird)
+endif()
+
 idf_component_register(
     SRCS "main.c"
     PRIV_REQUIRES ${_jetkvm_main_priv_requires}

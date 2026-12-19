@@ -1,0 +1,231 @@
+--- a/components/netbird_lite/src/nbl_h2p.c
++++ b/components/netbird_lite/src/nbl_h2p.c
+@@ -1,9 +1,10 @@
+ // SPDX-License-Identifier: Apache-2.0
++// Modified for the JetKVM Mini W ESP-IDF 6 profile.
+ #include "nbl_h2p.h"
+
+ #include <limits.h>
+
+-#ifndef ESP_PLATFORM
++#if !defined(ESP_PLATFORM) && !defined(__APPLE__)
+ static size_t strlcpy(char *dst, const char *src, size_t cap)
+ {
+     size_t n = strlen(src);
+--- a/components/netbird_lite/src/nbl_ctrl.c
++++ b/components/netbird_lite/src/nbl_ctrl.c
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: Apache-2.0
++// Modified for the JetKVM Mini W ESP-IDF 6 profile.
+ // Control plane: management (login/sync), signal (offer/answer), peer table, wiring to relay and WireGuard.
+ #include <arpa/inet.h>
+ #include <stdlib.h>
+@@ -167,6 +168,8 @@
+
+ static void set_state(nbl_state_t s)
+ {
++    extern void jetkvm_netbird_admit(bool ready, uint32_t ip);
++    jetkvm_netbird_admit(s == NBL_SYNCED && !C.restart && !C.acl_pending, C.my_ip);
+     C.st.state = s;
+     st_publish();
+ }
+@@ -380,6 +383,7 @@
+                 return -1;
+             }
+             if (!C.registered) {
++                explicit_bzero(C.setup_key, sizeof(C.setup_key));
+                 reg_flag_set(true);
+                 ESP_LOGI(TAG, "Peer registered, the setup key is no longer sent");
+             }
+@@ -399,7 +403,7 @@
+                 with_key = true;
+                 continue;
+             }
+-            login_fatal("Peer not registered and no setup key: %.60s", gm);
++            login_fatal("Peer not registered and no setup key: %.40s", gm);
+             return -1;
+         }
+         if (st == GRPC_NOT_FOUND && with_key) {
+@@ -660,7 +664,7 @@
+         if (C.sig_state != SIG_OPENING || strcmp(C.sig_open_host, C.sig_host) != 0 || C.sig_open_port != C.sig_port) {
+             nbl_h2_free(h); /* no longer wanted */
+         } else if (!h) {
+-            set_err("Signal connection to %s failed", C.sig_open_host);
++            set_err("Signal connection to %.40s failed", C.sig_open_host);
+             sig_fail("connection failed");
+         } else {
+             C.sig = h;
+@@ -723,11 +727,11 @@
+     char host[HOST_CAP];
+     int port;
+     if (proto != 0 && proto != 3 /* HTTPS */) {
+-        set_err("Unsupported signal protocol for %s (HTTPS only)", uri);
++        set_err("Unsupported signal protocol for %.40s (HTTPS only)", uri);
+         return;
+     }
+     if (parse_url(uri, host, sizeof(host), &port) < 0) {
+-        set_err("Cannot parse signal URI %s", uri);
++        set_err("Cannot parse signal URI %.40s", uri);
+         return;
+     }
+     if (!strcmp(host, C.sig_host) && port == C.sig_port) {
+@@ -815,7 +819,7 @@
+     memcpy(p->pub, pub, 32);
+     p->ip4 = np->ip4;
+     p->wg_slot = -1;
+-    nbl_relay_id(p->key, p->relay_id);
++    if (nbl_relay_id(p->key, p->relay_id) != 0) return;
+     if (nbl_box_precompute(p->shared, p->pub, C.priv) < 0) {
+         return;
+     }
+@@ -897,6 +901,8 @@
+
+ static void apply_map(const nbl_netmap_t *nm)
+ {
++    extern void jetkvm_netbird_admit(bool ready, uint32_t ip);
++    jetkvm_netbird_admit(false, C.my_ip);
+     /* the address first, as the official client does: it may change without a new serial */
+     if (nm->has_peer_config) {
+         apply_peerconfig(nm->address, nm->mtu);
+@@ -982,6 +988,7 @@
+     nm->max_rules = CONFIG_NBL_MAX_RULES;
+     nm->own_key = C.pub_b64;
+     if (nbl_netmap_decode(pt, len, nm) < 0) {
++        C.restart = true;
+         ESP_LOGW(TAG, "Cannot decode SyncResponse: %s", nm->error ? nm->error : "?");
+         goto done;
+     }
+@@ -1104,6 +1111,7 @@
+         C.st.acl_rules = C.acl_pending_n;
+         free(C.acl_pending);
+         C.acl_pending = NULL;
++        if (C.synced) set_state(NBL_SYNCED);
+     }
+
+     nbl_relay_stats_t rs;
+@@ -1142,6 +1150,8 @@
+
+ static void session_end(void)
+ {
++    extern void jetkvm_netbird_admit(bool ready, uint32_t ip);
++    jetkvm_netbird_admit(false, C.my_ip);
+     sig_drop(); /* before the management connection: it may be shared */
+     C.sig_state = SIG_IDLE;
+     C.sync_s = NULL;
+@@ -1165,7 +1175,7 @@
+     set_state(NBL_CONNECTING);
+     C.mgmt = nbl_h2_open(C.mgmt_host, C.mgmt_port, 15000);
+     if (!C.mgmt) {
+-        set_err("Connection to management %s failed", C.mgmt_host);
++        set_err("Connection to management %.40s failed", C.mgmt_host);
+         return false;
+     }
+     set_state(NBL_LOGIN);
+--- a/components/netbird_lite/src/nbl_crypto.c
++++ b/components/netbird_lite/src/nbl_crypto.c
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: Apache-2.0
++// Modified for the JetKVM Mini W ESP-IDF 6 profile.
+ #include "nbl_crypto.h"
+
+ #include <stdlib.h>
+@@ -8,7 +9,7 @@
+ #include "esp_log.h"
+ #include "esp_random.h"
+ #include "mbedtls/base64.h"
+-#include "mbedtls/sha256.h"
++#include "psa/crypto.h"
+ #include "nvs.h"
+ #include "sdkconfig.h"
+ #include "tweetnacl.h"
+@@ -163,8 +164,10 @@
+     return (int)(len - 40);
+ }
+
+-void nbl_relay_id(const char *key_b64, uint8_t out[NBL_RELAY_ID_LEN])
++int nbl_relay_id(const char *key_b64, uint8_t out[NBL_RELAY_ID_LEN])
+ {
+     memcpy(out, "sha-", 4);
+-    mbedtls_sha256((const unsigned char *)key_b64, strlen(key_b64), out + 4, 0);
++    size_t written;
++    return psa_hash_compute(PSA_ALG_SHA_256, (const uint8_t *)key_b64, strlen(key_b64),
++                            out + 4, 32, &written) == PSA_SUCCESS && written == 32 ? 0 : -1;
+ }
+--- a/components/netbird_lite/src/nbl_crypto.h
++++ b/components/netbird_lite/src/nbl_crypto.h
+@@ -40,7 +40,7 @@
+ int nbl_box_open_inplace(uint8_t *box, size_t len, const uint8_t shared[32]);
+
+ /** Relay peer ID: "sha-" + SHA256(key as base64 text). */
+-void nbl_relay_id(const char *key_b64, uint8_t out[NBL_RELAY_ID_LEN]);
++int nbl_relay_id(const char *key_b64, uint8_t out[NBL_RELAY_ID_LEN]);
+
+ #ifdef __cplusplus
+ }
+--- a/components/netbird_lite/src/nbl_relay.c
++++ b/components/netbird_lite/src/nbl_relay.c
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: Apache-2.0
++// Modified for the JetKVM Mini W ESP-IDF 6 profile.
+ #include "nbl_relay.h"
+ #include "netbird_lite.h"
+ #include "nbl_relaymsg.h"
+@@ -18,7 +19,7 @@
+ #include "freertos/queue.h"
+ #include "freertos/semphr.h"
+ #include "freertos/task.h"
+-#include "mbedtls/sha1.h"
++#include "psa/crypto.h"
+ #include "sdkconfig.h"
+ #if CONFIG_VFS_SUPPORT_SELECT /* not available with CONFIG_LWIP_USE_ONLY_LWIP_SELECT */
+ #include "esp_vfs_eventfd.h"
+@@ -203,7 +204,9 @@
+     char cat[80];
+     snprintf(cat, sizeof(cat), "%s258EAFA5-E914-47DA-95CA-C5AB0DC85B11", key);
+     uint8_t sha[20];
+-    mbedtls_sha1((const unsigned char *)cat, strlen(cat), sha);
++    size_t written;
++    if (psa_hash_compute(PSA_ALG_SHA_1, (const uint8_t *)cat, strlen(cat),
++                         sha, sizeof(sha), &written) != PSA_SUCCESS || written != sizeof(sha)) return -1;
+     char accept[40];
+     nbl_b64_enc(sha, sizeof(sha), accept, sizeof(accept));
+
+@@ -283,7 +286,7 @@
+         goto out;
+     }
+     uint8_t peer_id[NBL_RELAY_ID_LEN];
+-    nbl_relay_id(key, peer_id);
++    if (nbl_relay_id(key, peer_id) != 0) goto out;
+     uint8_t auth[2 + 4 + NBL_RELAY_ID_LEN + 1 + 32 + 64];
+     int a = nbl_relay_build_auth(auth, sizeof(auth), peer_id, sigbin, payload);
+     if (a < 0 || ws_send(NBL_WS_OP_BINARY, auth, (size_t)a) < 0) {
+--- a/components/netbird_lite/src/nbl_wg.c
++++ b/components/netbird_lite/src/nbl_wg.c
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: Apache-2.0
++// Modified for the JetKVM Mini W ESP-IDF 6 profile.
+ #include "nbl_wg.h"
+
+ #include <stdatomic.h>
+@@ -119,7 +120,8 @@
+     if (atomic_load_explicit(&s_enforce, memory_order_relaxed)) {
+         uint8_t h[NBL_ACL_HDR_MAX];
+         u16_t len = pbuf_copy_partial(p, h, sizeof(h), 0);
+-        if (!nbl_acl_check(&s_acl, s_rules, s_nrules, h, len, now_s())) {
++        extern bool jetkvm_netbird_packet(const uint8_t *, size_t);
++        if (!jetkvm_netbird_packet(h, len) || !nbl_acl_check(&s_acl, s_rules, s_nrules, h, len, now_s())) {
+             count(&s_acl_drop);
+             pbuf_free(p);
+             return ERR_OK;
+--- a/components/netbird_lite/CMakeLists.txt
++++ b/components/netbird_lite/CMakeLists.txt
+@@ -77,3 +77,9 @@
+     "vendor/wireguard-lwip/crypto/refc/chacha20poly1305.c"
+     "vendor/wireguard-lwip/crypto/refc/poly1305-donna.c"
+     PROPERTIES COMPILE_OPTIONS "-Wno-unused-function;-Wno-unused-variable;-Wno-format;-Wno-sign-compare;-Wno-stringop-overread;-Wno-error=array-parameter;-Wno-error=array-bounds")
++
++# JetKVM: server-provided error strings may contain enrollment material.
++target_compile_definitions(${COMPONENT_LIB} PRIVATE LOG_LOCAL_LEVEL=0)
++# Fixed-size protocol byte arrays intentionally omit the terminating NUL.
++set_property(SOURCE vendor/wireguard-lwip/wireguard.c vendor/tweetnacl/tweetnacl.c
++             APPEND PROPERTY COMPILE_OPTIONS -Wno-unterminated-string-initialization)

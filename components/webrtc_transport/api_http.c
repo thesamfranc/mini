@@ -839,6 +839,14 @@ static esp_err_t api_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+#ifdef JETKVM_NETBIRD
+bool jetkvm_netbird_route(httpd_req_t *req, const httpd_uri_t *route)
+{
+    return route->handler == api_handler ||
+           !jetkvm_access_socket_through_vpn(httpd_req_to_sockfd(req));
+}
+#endif
+
 esp_err_t api_server_register(httpd_handle_t server)
 {
     esp_err_t err = jetkvm_api_init();

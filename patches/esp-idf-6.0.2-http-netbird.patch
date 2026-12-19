@@ -1,0 +1,15 @@
+diff --git a/components/esp_http_server/src/httpd_uri.c b/components/esp_http_server/src/httpd_uri.c
+--- a/components/esp_http_server/src/httpd_uri.c
++++ b/components/esp_http_server/src/httpd_uri.c
+@@ -332,6 +332,11 @@ esp_err_t httpd_uri(struct httpd_data *hd)
+     }
+
++#ifdef JETKVM_NETBIRD
++    extern bool jetkvm_netbird_route(httpd_req_t *, const httpd_uri_t *);
++    if (!jetkvm_netbird_route(req, uri)) return ESP_FAIL;
++#endif
++
+     /* Attach user context data (passed during URI registration) into request */
+     req->user_ctx = uri->user_ctx;
+
+     /* Final step for a WebSocket handshake verification */
