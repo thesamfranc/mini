@@ -22,6 +22,7 @@ bool nb_origin(const char *url)
         }
     }
     if (!label || p[-1] == '-' || p - host >= 96) return false;
+    if (strspn(host, "0123456789.") == (size_t)(p - host)) return false;
     if (!*p) return true;
     unsigned port = 0;
     while (*++p) {

@@ -14,6 +14,15 @@ tar -xzf "$tmp/source.tar.gz" -C "$tmp"
 root="$tmp/netbird-esp32-$revision"
 patch="$PWD/patches/netbird-lite-idf6.patch"
 (cd "$root" && git apply "$patch")
+lib="$root/components/netbird_lite"
+sed -n '/^static void set_state(/,/^}/p; /^static void apply_peerconfig(/,/^}/p; /^static void apply_map(/,/^}/p' \
+    "$lib/src/nbl_ctrl.c" > "$tmp/profile.inc"
+sed -n '/^bool jetkvm_netbird_route(/,/^}/p' components/webrtc_transport/api_http.c >> "$tmp/profile.inc"
+echo 'typedef int esp_err_t;' > "$tmp/esp_err.h"
+cc -std=c11 -Wall -Wextra -Werror -I"$tmp" -I"$lib/include" -I"$lib/src" -I"$lib/vendor/nanopb" \
+    -I"$lib/proto_gen" -DPB_FIELD_32BIT=0 tools/netbird/test_profile.c "$lib/src/nbl_netmap.c" \
+    "$lib/proto_gen/nbl_mgmt.pb.c" "$lib/vendor/nanopb/"{pb_decode,pb_common}.c -o "$tmp/profile"
+"$tmp/profile"
 mkdir -p work-netbird-notices
 cp "$root"/{LICENSE,NOTICE,THIRD_PARTY_NOTICES.md} work-netbird-notices/
 find "$root/components/netbird_lite/vendor" -iname '*license*' -type f | while read -r path; do

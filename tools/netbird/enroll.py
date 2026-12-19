@@ -18,6 +18,12 @@ def payload(args):
     peer = ipaddress.IPv4Address(input("Allowed NetBird client IPv4: "))
     if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]+)?", url) or len(url) >= 128:
         raise SystemExit("Invalid management origin")
+    host, _, port = url[8:].partition(":")
+    if len(host) >= 96 or re.fullmatch(r"[0-9.]+", host) or (port and not 1 <= int(port) <= 65535) or any(
+        not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+        for label in host.split(".")
+    ):
+        raise SystemExit("Use the DNS name from the TLS certificate and a valid port")
     key = getpass.getpass("One-use setup key: ")
     if not re.fullmatch(r"[a-zA-Z0-9-]{16,63}", key):
         raise SystemExit("Invalid key format")
@@ -39,7 +45,11 @@ def main():
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             line = port.readline(512).strip()
-            if re.fullmatch(rb"NB1 (saved=[01] wifi=[01] state=\d+ relay=[01] peers=\d+ rules=\d+ ip=[0-9./]*|starting|removed|[a-z-]+-error|refused)", line):
+            if re.fullmatch(
+                rb"NB1 (saved=[01] wifi=[01] state=\d+ relay=[01] peers=\d+ rules=\d+ ip=[0-9./]*"
+                rb"( signal=[01] visible=\d+ received=\d+ blocked=[01] mtu=\d+ reconnects=\d+)?"
+                rb"|starting|removed|[a-z-]+-error|refused)", line
+            ):
                 print(line.decode())
                 return int(line.endswith((b"-error", b"refused")))
     raise SystemExit("No acknowledgement. Check status before retrying.")

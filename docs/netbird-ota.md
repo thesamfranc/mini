@@ -59,9 +59,18 @@ signature files. Do not put credentials in any URL.
 
 ## Install and recover
 
-Use a trusted local connection and a temporary Admin credential over
-verified TLS. Keep the ordinary MCP token at the minimum necessary scope.
-The existing [JSON-RPC API](api.md) accepts these method and params pairs.
+Keep local access enabled on an isolated maintenance network. Sign in to
+the local UI over verified HTTPS and connect to the device. Use its
+authenticated WebRTC data channel for the calls below. This works independently
+of enrollment. LAN requests to `/api/rpc` are blocked in this profile.
+Keep the ordinary MCP token at the minimum necessary scope.
+
+On a trusted workstation with the repository's Playwright setup, pass the
+connected page to [pageRpc](../tools/combined_load/runner/page.mjs) as in
+the [OTA tests](../frontend/jetkvm-ui/e2e/mini/ota.ts). Run
+`const rpc = pageRpc(page)`, confirm `await rpc("getUpdateApiUrl")` works,
+then use `await rpc(method, params, 30000)` for each step separately.
+Stop on error or timeout and inspect device state before any retry.
 
 | Method | Params |
 | --- | --- |

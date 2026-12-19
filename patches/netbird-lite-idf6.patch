@@ -25,7 +25,7 @@
  static void set_state(nbl_state_t s)
  {
 +    extern void jetkvm_netbird_admit(bool ready, uint32_t ip);
-+    jetkvm_netbird_admit(s == NBL_SYNCED && !C.restart && !C.acl_pending, C.my_ip);
++    jetkvm_netbird_admit(s == NBL_SYNCED && !C.restart && !C.acl_pending && !C.st.map_blocked, C.my_ip);
      C.st.state = s;
      st_publish();
  }
@@ -37,15 +37,43 @@
                  reg_flag_set(true);
                  ESP_LOGI(TAG, "Peer registered, the setup key is no longer sent");
              }
-@@ -399,7 +403,7 @@
+@@ -387,30 +391,30 @@
+         }
+         free(resp);
+         if (rc != -3) {
+-            set_err("Login failed (%s)", gm[0] ? gm : "timeout/transport");
++            set_err("%s", "Login transport failure");
+             return -1;
+         }
+         if (st == GRPC_PERMISSION_DENIED && !with_key) {
+             if (C.registered) {
+-                ESP_LOGW(TAG, "Management does not know this peer (%s)", gm);
++                ESP_LOGW(TAG, "Management does not know this peer");
+             }
+             reg_flag_set(false);
+             if (C.setup_key[0]) {
                  with_key = true;
                  continue;
              }
 -            login_fatal("Peer not registered and no setup key: %.60s", gm);
-+            login_fatal("Peer not registered and no setup key: %.40s", gm);
++            login_fatal("%s", "Peer not registered and no setup key");
              return -1;
          }
          if (st == GRPC_NOT_FOUND && with_key) {
+-            login_fatal("Setup key rejected: %.70s", gm);
++            login_fatal("%s", "Setup key rejected");
+             return -1;
+         }
+         if (st == GRPC_PERMISSION_DENIED || st == GRPC_NOT_FOUND) {
+-            login_fatal("Login rejected: %.75s", gm);
++            login_fatal("%s", "Login rejected");
+             return -1;
+         }
+-        snprintf(C.st.last_error, sizeof(C.st.last_error), "Login failed (grpc %d): %.60s", st, gm);
++        snprintf(C.st.last_error, sizeof(C.st.last_error), "Login failed (grpc %d)", st);
+         ESP_LOGW(TAG, "%s", C.st.last_error);
+         st_publish();
+         return -1;
 @@ -660,7 +664,7 @@
          if (C.sig_state != SIG_OPENING || strcmp(C.sig_open_host, C.sig_host) != 0 || C.sig_open_port != C.sig_port) {
              nbl_h2_free(h); /* no longer wanted */
@@ -78,17 +106,54 @@
      if (nbl_box_precompute(p->shared, p->pub, C.priv) < 0) {
          return;
      }
-@@ -897,6 +901,9 @@
+@@ -855,18 +859,20 @@
+     uint32_t ip;
+     int pfx;
+     if (!nbl_nm_parse_ip4(address, &ip, &pfx) || pfx < 1) {
++        C.restart = true;
+         ESP_LOGW(TAG, "Cannot parse address '%s'", address);
+         return;
+     }
+-    if (C.ip_set && ip == C.my_ip && pfx == C.my_prefix) {
+-        return;
+-    }
+     int mtu = mtu_cfg > 576 && mtu_cfg <= 1420 ? mtu_cfg : CONFIG_NBL_MTU;
++    if (C.ip_set && ip == C.my_ip && pfx == C.my_prefix && mtu == C.st.mtu) {
++        return;
++    }
+     if (nbl_wg_set_ip(ip, (uint8_t)pfx, mtu) != ESP_OK) {
+         set_err("Setting the NetBird address %s failed, reconnecting", address);
+         C.restart = true; /* the next session delivers the map again */
+         return;
+     }
++    C.st.mtu = mtu;
+     C.my_ip = ip;
+     C.my_prefix = (uint8_t)pfx;
+     C.ip_set = true;
+@@ -897,6 +903,13 @@
 
  static void apply_map(const nbl_netmap_t *nm)
  {
 +    extern void jetkvm_netbird_admit(bool ready, uint32_t ip);
 +    if (C.have_serial && nm->serial < C.serial) return;
 +    jetkvm_netbird_admit(false, C.my_ip);
++    C.st.map_peers = nm->peers_total;
++    C.st.map_rules = nm->fw_total;
++    C.st.map_blocked = nm->peers_total > MAX_PEERS || nm->peers_unusable ||
++                       nm->fw_truncated || nm->fw_malformed || nm->deny_lost;
      /* the address first, as the official client does: it may change without a new serial */
      if (nm->has_peer_config) {
          apply_peerconfig(nm->address, nm->mtu);
-@@ -982,6 +988,7 @@
+@@ -949,7 +962,7 @@
+     }
+     C.st.peers = n;
+
+-    acl_apply(nm->rules, nm->n_rules);
++    acl_apply(nm->rules, C.st.map_blocked ? 0 : nm->n_rules);
+     ESP_LOGI(TAG, "Network map (serial %lu): %d peer(s), %d ACL entr%s from %d firewall rule(s): %d not "
+                   "applicable, %d malformed",
+              (unsigned long)nm->serial, n, nm->n_rules, nm->n_rules == 1 ? "y" : "ies", nm->fw_total, nm->fw_skipped,
+@@ -982,6 +995,7 @@
      nm->max_rules = CONFIG_NBL_MAX_RULES;
      nm->own_key = C.pub_b64;
      if (nbl_netmap_decode(pt, len, nm) < 0) {
@@ -96,7 +161,15 @@
          ESP_LOGW(TAG, "Cannot decode SyncResponse: %s", nm->error ? nm->error : "?");
          goto done;
      }
-@@ -1104,6 +1111,7 @@
+@@ -1016,6 +1030,7 @@
+      * message and freed right after the callback (nbl_grpc_rx_feed). No second 48 KB copy. */
+     const uint8_t *pt = mgmt_open((uint8_t *)msg, len, &pl);
+     if (!pt) {
++        C.restart = true;
+         ESP_LOGW(TAG, "Cannot decrypt sync message");
+         return;
+     }
+@@ -1104,6 +1119,7 @@
          C.st.acl_rules = C.acl_pending_n;
          free(C.acl_pending);
          C.acl_pending = NULL;
@@ -104,7 +177,7 @@
      }
 
      nbl_relay_stats_t rs;
-@@ -1142,6 +1150,8 @@
+@@ -1142,6 +1158,8 @@
 
  static void session_end(void)
  {
@@ -113,7 +186,7 @@
      sig_drop(); /* before the management connection: it may be shared */
      C.sig_state = SIG_IDLE;
      C.sync_s = NULL;
-@@ -1165,7 +1175,7 @@
+@@ -1165,7 +1183,7 @@
      set_state(NBL_CONNECTING);
      C.mgmt = nbl_h2_open(C.mgmt_host, C.mgmt_port, 15000);
      if (!C.mgmt) {
@@ -246,3 +319,20 @@
 +# Fixed-size protocol byte arrays intentionally omit the terminating NUL.
 +set_property(SOURCE vendor/wireguard-lwip/wireguard.c vendor/tweetnacl/tweetnacl.c
 +             APPEND PROPERTY COMPILE_OPTIONS -Wno-unterminated-string-initialization)
+--- a/components/netbird_lite/include/netbird_lite.h
++++ b/components/netbird_lite/include/netbird_lite.h
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: Apache-2.0
++// Modified for the JetKVM Mini W ESP-IDF 6 profile.
+ // netbird-lite: lightweight NetBird client for ESP32 (ESP-IDF >= 5.4)
+ //
+ //   Management (gRPC/HTTP2, NaCl box) -> login/sync -> peers, relay token, firewall rules
+@@ -66,6 +67,8 @@
+     char ip[20];           /* NetBird address "a.b.c.d/p", empty until the first sync */
+     char last_error[96];
+     bool signal_up, relay_up;
++    int map_peers, map_rules, mtu;
++    bool map_blocked;
+     int peers;             /* remote peers in the network map (at most CONFIG_NBL_MAX_PEERS) */
+     int peers_up;          /* of those, peers with a valid WireGuard keypair */
+     int acl_rules;         /* inbound firewall entries in effect */

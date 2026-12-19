@@ -19,8 +19,9 @@ Use an authorized device and network. Confirm custom firmware and KVM use
 are permitted. Use an isolated peer group. Remove broad default grants and
 allow only the intended controller to reach the Mini on TCP 80. Avoid
 overlap with LAN networks. Allow DNS, SNTP, management and signal over
-TLS with HTTP/2 ALPN, and the advertised TLS WebSocket relay on /relay.
-Use DNS names with certificates trusted by the ESP-IDF bundle. Forward
+TLS with HTTP/2 ALPN, and the advertised TLS WebSocket relay on exactly `/relay`.
+Use a DNS name for SNI with a certificate trusted by the ESP-IDF bundle.
+Management enrollment rejects numeric addresses. Forward
 gRPC and WebSocket upgrades through any reverse proxy. No incoming hotspot
 port or router service is needed.
 
@@ -32,12 +33,21 @@ before enrollment. Limit maps to four visible peers and 32 rules. Use a
 single destination port. Never relax access or posture requirements to
 accommodate the prototype.
 
+On [NetBird 0.82.0](https://github.com/netbirdio/netbird/blob/v0.82.0/management/internals/controllers/network_map/controller/controller.go#L1206-L1252)
+one client below 0.59.0 can change the account-wide DNS forwarder port
+from 22054 to 5353 even in an isolated group. Check an existing domain
+resource on another peer before and after registration. Test in a separate
+account if a change is unacceptable. Keep the actual client version. Newer
+versions advertise capabilities including lazy connections that this client
+does not implement.
+
 ## Enrollment and operation
 
 1. Set a strong local password and finish Wi-Fi setup on a trusted network.
    Enable [API access](api.md) and issue a short-lived least-privilege token.
-   Local LAN access follows the existing settings. Isolate other hotspot
-   clients. HTTP in this example is inside WireGuard only.
+   This profile restricts the HTTP API to NetBird even before enrollment.
+   The local UI and other LAN services retain their existing settings.
+   Isolate hotspot clients and keep local recovery access.
 2. On the local UI enable USB debugging and restart. Connect a trusted
    workstation to **Power/EXT**. This port grants flash and debug access.
    Close serial monitors and disable terminal recording. Use Python with
@@ -50,7 +60,13 @@ accommodate the prototype.
 4. Check status and the management console. State 4 means a network map
    arrived. Expect relay=1 and a live peer. State 1 waits for time, 2 and
    3 connect and log in, 5 retries and 6 reports a fatal error. The IP
-   includes its prefix. Use the address without the prefix in
+   includes its prefix. Check `signal=1`, `visible=1` (remote peers),
+   `received` (raw firewall rules), `rules` (installed inbound entries)
+   and `blocked=0`. A malformed or truncated map can block access even in
+   state 4. A zero block flag alone does not grant access. Check `mtu`
+   (1280 unless the server supplies 577–1420) and relay `reconnects`.
+   Treat counters as last observations during outages.
+   Use the address without the prefix in
    `http://<overlay-ip>/api/mcp`, `/api/rpc` and `/api/screenshot`.
    Use the same bearer authentication and roles as the LAN API. Keep
    bearer values in a protected client store. Never forward a token over
@@ -87,7 +103,8 @@ dropped packets, watchdogs and the OTA slot size. Check the following cases.
 - Boot unprovisioned, delay time sync and Wi-Fi, reject an invalid certificate,
   reject an expired key, then enroll once. Confirm no secrets in logs.
 - Verify MCP initialization, read-only RPC and screenshot on the controller.
-  Reject UI, WebSocket, unrelated ports, a second peer, removed ACL, expired
+  Reject API access via LAN IPv4 and IPv6 without sending a real token.
+  Reject overlay UI, WebSocket, unrelated ports, a second peer, removed ACL, expired
   or revoked tokens and disallowed roles. Verify local human control overrides.
 - Switch hotspots, interrupt relay and management independently, rotate the
   network map and reboot without a setup key. Check that the peer identity

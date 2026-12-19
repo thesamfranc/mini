@@ -842,8 +842,8 @@ static esp_err_t api_handler(httpd_req_t *req)
 #ifdef JETKVM_NETBIRD
 bool jetkvm_netbird_route(httpd_req_t *req, const httpd_uri_t *route)
 {
-    return route->handler == api_handler ||
-           !jetkvm_access_socket_through_vpn(httpd_req_to_sockfd(req));
+    bool tunnel = jetkvm_access_socket_through_vpn(httpd_req_to_sockfd(req));
+    return tunnel == (route->handler == api_handler);
 }
 #endif
 

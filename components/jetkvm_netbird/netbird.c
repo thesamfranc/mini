@@ -16,7 +16,8 @@
 #include "nvs.h"
 #include "sdkconfig.h"
 
-#if !CONFIG_NBL_ACL_ENFORCE || !CONFIG_MBEDTLS_HAVE_TIME_DATE || !CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
+#if !CONFIG_NBL_ACL_ENFORCE || !CONFIG_MBEDTLS_HAVE_TIME_DATE || !CONFIG_MBEDTLS_CERTIFICATE_BUNDLE || \
+    !CONFIG_MBEDTLS_SSL_ALPN || !CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY
 #error NetBird requires ACL enforcement and TLS certificate validation
 #endif
 
@@ -105,9 +106,11 @@ static void command(char *line, esp_err_t *saved, bool *attempted)
     if (!strcmp(line, "NB1 status")) {
         nbl_status_t s;
         nbl_get_status(&s);
-        printf("NB1 saved=%d wifi=%d state=%d relay=%d peers=%d rules=%d ip=%s\n",
+        printf("NB1 saved=%d wifi=%d state=%d relay=%d peers=%d rules=%d ip=%s"
+               " signal=%d visible=%d received=%d blocked=%d mtu=%d reconnects=%lu\n",
                *saved == ESP_OK, station_ready(), s.state, s.relay_up, s.peers_up,
-               s.acl_rules, s.ip);
+               s.acl_rules, s.ip, s.signal_up, s.map_peers, s.map_rules, s.map_blocked,
+               s.mtu, (unsigned long)s.relay_reconnects);
         fflush(stdout);
     } else if (!strcmp(line, "NB1 forget")) {
         atomic_store(&removing, true);
