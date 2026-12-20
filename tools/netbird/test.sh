@@ -15,10 +15,39 @@ root="$tmp/netbird-esp32-$revision"
 patch="$PWD/patches/netbird-lite-idf6.patch"
 (cd "$root" && git apply "$patch")
 lib="$root/components/netbird_lite"
+cc -std=c11 -Wall -Wextra -Werror -DCONFIG_NBL_CT_ENTRIES=64 -I"$lib/src" \
+    tools/netbird/test_flows.c "$lib/src/nbl_acl.c" -o "$tmp/flows"
+"$tmp/flows"
+sed -n '
+    /^static nbl_flows_t flows, candidate;/,/^} pending/p
+    /^static bool permit(/,/^}/p
+    /^static err_t wg_output(/,/^}/p
+    /^static void up_cb(/,/^}/p
+' "$lib/src/nbl_wg.c" > "$tmp/send.inc"
+cc -std=c11 -Wall -Wextra -Werror -I"$tmp" -I"$lib/src" -DCONFIG_NBL_CT_ENTRIES=64 \
+    tools/netbird/test_send.c "$lib/src/nbl_acl.c" -o "$tmp/send"
+"$tmp/send"
+# ESP-IDF v6.0.2 lwIP submodule
+lwip="$tmp/lwip"
+mkdir "$lwip"
+curl -fsSL --retry 2 https://codeload.github.com/espressif/esp-lwip/tar.gz/fd432e4ee2cfb7f7f1c7eb7227e0173412e7b84e -o "$tmp/lwip.tar.gz"
+echo "99edee6321fc4e77d279a22313013085ca0c4d90b82ca6f1f79bde6d8aae7780  $tmp/lwip.tar.gz" | shasum -a 256 -c -
+tar -xzf "$tmp/lwip.tar.gz" --strip-components=1 -C "$lwip"
+gc=-Wl,--gc-sections
+if [[ $(uname) == Darwin ]]; then gc=-Wl,-dead_strip; fi
+fixture=tools/netbird/lwip
+cc -std=gnu11 -I"$tmp" -I"$fixture" -I"$lwip/src/include" -I"$lwip/contrib/ports/unix/port/include" -I"$lib/src" \
+    -DCONFIG_NBL_CT_ENTRIES=64 -DCONFIG_NBL_MAX_PEERS=8 -ffunction-sections "$gc" -fsanitize=address,undefined \
+    "$fixture/test.c" "$src"/{route,policy}.c "$lib/src/nbl_acl.c" \
+    "$lwip/src/core"/{def,pbuf,mem,memp,inet_chksum,ipv4/ip4,ipv4/ip4_addr}.c -o "$tmp/route"
+"$tmp/route"
+sed -n '/^typedef struct {/,/^static enrollment_t config;/p; /^static esp_err_t load(/,/^}/p' "$src/netbird.c" > "$tmp/load.inc"
+cc -std=c11 -I"$tmp" -I"$src" -fsanitize=address,undefined "$fixture/migration.c" "$src/policy.c" -o "$tmp/migration"
+"$tmp/migration"
 sed -n '
     /^static void set_state(/,/^}/p
     /^static peer_t \*peer_by_key(/,/^}/p
-    /^static atomic_uint active_tags;/p
+    /^static atomic_uint active_tags;/,/^}/p
     /^static bool peer_wake(/,/^}/p
     /^static void peer_sleep(/,/^}/p
     /^static void peer_mode(/,/^}/p

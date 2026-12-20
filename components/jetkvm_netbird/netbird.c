@@ -24,9 +24,10 @@
 
 typedef struct {
     char origin[128];
-    uint8_t peer[4];
+    uint8_t reserved[4]; /* Keep legacy enrollment length, ignore old controller bytes. */
 } enrollment_t;
 
+_Static_assert(sizeof(enrollment_t) == 132, "Enrollment layout changed");
 static enrollment_t config;
 static atomic_bool synced;
 static _Atomic uint32_t overlay;
@@ -53,16 +54,9 @@ void jetkvm_netbird_admit(bool ready, uint32_t ip)
     atomic_store(&synced, ready);
 }
 
-bool jetkvm_netbird_packet(const uint8_t *h, size_t len)
+bool jetkvm_netbird_packet(void)
 {
-    return atomic_load(&synced) && !atomic_load(&removing) &&
-           nb_allowed(h, len, config.peer, CONFIG_WEBRTC_TRANSPORT_HTTP_PORT);
-}
-
-bool jetkvm_netbird_reply(const uint8_t *peer, uint16_t port)
-{
-    return atomic_load(&synced) && !atomic_load(&removing) &&
-           port == CONFIG_WEBRTC_TRANSPORT_HTTP_PORT && !memcmp(peer, config.peer, 4);
+    return atomic_load(&synced) && !atomic_load(&removing);
 }
 
 bool jetkvm_netbird_address(uint8_t ipv4[4])
@@ -141,13 +135,10 @@ static void command(char *line, esp_err_t *saved, bool *attempted)
         esp_restart();
     } else if (!strncmp(line, "NB1 join ", 9)) {
         char *url = line + 9;
-        char *peer = strchr(url, ' ');
-        if (peer) *peer++ = 0;
-        char *key = peer ? strchr(peer, ' ') : NULL;
+        char *key = strchr(url, ' ');
         if (key) *key++ = 0;
         if (*saved != ESP_ERR_NVS_NOT_FOUND || *attempted || !station_ready() ||
-            !key || !nb_origin(url) || !nb_key(key) ||
-            inet_pton(AF_INET, peer, config.peer) != 1) {
+            !key || !nb_origin(url) || !nb_key(key)) {
             reply("refused");
             return;
         }

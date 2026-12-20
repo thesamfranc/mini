@@ -41,9 +41,7 @@ bool nb_key(const char *key)
     return true;
 }
 
-bool nb_allowed(const uint8_t *h, size_t len, const uint8_t peer[4], uint16_t port)
+bool nb_overlay(uint32_t address)
 {
-    return len >= 40 && h[0] == 0x45 && !(h[6] & 0x3f) && !h[7] &&
-           h[9] == 6 && !memcmp(h + 12, peer, 4) &&
-           ((h[22] << 8) | h[23]) == port;
+    return (address & 0xffc00000u) == 0x64400000u;
 }

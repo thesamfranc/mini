@@ -52,6 +52,7 @@ static int nbl_wg_add_peer(const char *key, uint32_t ip, int prefix, int tag)
     assert(key[0] && ip && prefix == 32 && tag == 1);
     return 0;
 }
+static int nbl_wg_forget(uint32_t ip) { assert(ip); return ESP_OK; }
 static int nbl_wg_remove_peer(int slot) { assert(slot == 0); return ESP_OK; }
 static bool authenticated;
 #define nbl_box_open_inplace(box, len, shared) (authenticated ? (int)(len) - 40 : -1)
@@ -144,10 +145,22 @@ int main(void)
         assert(jetkvm_netbird_route(&tunnel, &(httpd_uri_t){api_handler}) == tunnel);
         assert(jetkvm_netbird_route(&tunnel, &(httpd_uri_t){0}) == !tunnel);
     }
-    nbl_netmap_t map = {.has_peer_config = true, .address = "100.80.0.2/16",
+    nbl_nm_peer_t remote = {.key = "fixture", .lazy_state = 1};
+    int prefix;
+    assert(nbl_nm_parse_ip4("100.80.0.1/32", &remote.ip4, &prefix));
+    C.peers[0].used = true;
+    C.peers[0].wg_slot = -1;
+    strcpy(C.peers[0].key, remote.key);
+    nbl_netmap_t map = {.n_peers = 1, .peers = &remote, .has_peer_config = true, .address = "100.80.0.2/16",
                         .peers_total = 1, .fw_total = 1, .n_rules = 1, .serial = 5};
     apply_map(&map);
     assert(admitted && mtu == 1280 && C.st.acl_rules == 1);
+    assert(nbl_mapped_peer(remote.ip4, true) && wake_tags == 1);
+    assert(!nbl_mapped_peer(remote.ip4 + 1, true));
+    map.n_rules = 0;
+    apply_map(&map);
+    assert(!admitted && !C.st.acl_rules);
+    map.n_rules = 1;
     map.mtu = 1360;
     apply_map(&map);
     assert(admitted && mtu == 1360 && C.st.mtu == mtu);
@@ -166,6 +179,8 @@ int main(void)
     map.serial += 2;
     apply_map(&map);
     assert(admitted && C.st.acl_rules == 1);
+    apply_peerconfig("10.0.0.1/8", 1280);
+    assert(C.restart);
     set_state(NBL_RETRY_WAIT);
     assert(!admitted);
 }

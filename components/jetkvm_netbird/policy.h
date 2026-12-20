@@ -6,4 +6,4 @@
 
 bool nb_origin(const char *url);
 bool nb_key(const char *key);
-bool nb_allowed(const uint8_t *header, size_t length, const uint8_t peer[4], uint16_t port);
+bool nb_overlay(uint32_t host_order_address);

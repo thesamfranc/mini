@@ -1,4 +1,4 @@
-# Mini W NetBird prototype
+# Mini W NetBird peer
 
 Build a Wi-Fi image with `docker buildx build --build-arg BOARD=wifi --build-arg VERSION=0.0.1 --build-arg NETBIRD=ON --output type=local,dest=build-netbird .`
 or follow the [normal UI build](../README.md) and run
@@ -21,7 +21,7 @@ The overlay address belongs to the P4.
 
 Use an authorized device and network. Confirm custom firmware and KVM use
 are permitted. Use an isolated peer group. Remove broad default grants and
-allow only the intended controller to reach the Mini on TCP 80. Avoid
+grant TCP 80 only to peers requiring API access. Avoid
 overlap with LAN networks. Allow DNS, SNTP, management and signal over
 TLS with HTTP/2 ALPN, and the advertised TLS WebSocket relay on exactly `/relay`.
 Use a DNS name for SNI with a certificate trusted by the ESP-IDF bundle.
@@ -30,15 +30,32 @@ gRPC and WebSocket upgrades through any reverse proxy. No incoming hotspot
 port or router service is needed.
 
 [netbird-lite 0.3.0](https://github.com/insight-it-gmbh/netbird-esp32/tree/3d416effdd8978b7388ccfba22440bfe13cbcec5)
-uses IPv4, a one-use setup key and the first rels:// relay. The controller
-must use that relay too. No direct ICE, overlay DNS, routes, SSO or Rosenpass.
-This fork implements a **relay-only responder** with wire compatibility
-`0.59.0+mini.netbirdlite.0.3.0`. It is not the official desktop client.
-Never use the compatibility version as evidence of a patched desktop
-client or to satisfy a minimum-version security policy. Limit the map to
-four peers and 32 inbound rules. The decoder understands port ranges,
-but the device filter still permits only the HTTP port. Configure a
-single destination port. Keep access and posture requirements intact.
+uses IPv4, a one-use setup key and the first rels:// relay. Each peer needs
+a common relay. The compatibility string is `0.59.0+mini.netbirdlite.0.3.0`.
+Never use this string as evidence of desktop security updates or posture.
+
+## Policy and limits
+
+Use central groups and policies for both directions. The Mini accepts only
+mapped IPv4 peers within its assigned subnet in 100.64.0.0/10. Reserve that
+range for the tunnel even before sync. Wi-Fi cannot be a fallback for these
+destinations. An overlapping LAN or relay address will be unreachable.
+There is no static controller or HTTP-only tunnel filter. Existing enrollment
+records retain their layout and keys. The old controller field is ignored.
+Review central grants before upgrading, especially any default all-peer grant.
+
+The profile supports 8 peers, 128 decoded ACL entries and 64 tracked flows.
+Missing rules, incomplete initial sync, malformed rules and excess map capacity
+close access. Check blocked and the serial log. A full flow table refuses new
+flows. A refreshed map rechecks flows and a removed permission invalidates
+the corresponding return path. Use single ports or inclusive ranges for TCP
+and UDP. Return packets must match the tracked direction and endpoints.
+ICMP supports echo requests and replies. Fragments, IPv4 options, IPv6,
+other protocols, routed resources, subnet forwarding, exit nodes, direct ICE,
+SSO and Rosenpass are outside this profile. Use peer addresses directly.
+Only existing applications can originate traffic. No listener or download
+service is added. Inbound UDP needs a socket explicitly bound to the tunnel.
+Local UI, debugging and API authentication remain separate.
 
 [NetBird 0.82.0](https://github.com/netbirdio/netbird/blob/v0.82.0/management/internals/controllers/network_map/controller/controller.go#L1206-L1252)
 selects the DNS forwarder port across the account. This version meets the
@@ -48,11 +65,10 @@ It neither queries nor serves the overlay DNS forwarder. Compare an
 existing domain resource on another peer before and after registration.
 Use a separate test account for initial validation.
 
-In on-demand mode the Mini waits for a verified controller OFFER on
-Signal, opens its WireGuard peer and answers via the shared relay.
-An authenticated GO_IDLE removes that session. There are no outbound
-connections to wake a peer from the Mini. Management can select an eager
-connection, in which case the device also initiates offers.
+In on-demand mode a verified OFFER or permitted outbound packet wakes
+a peer via Signal. One initial packet per peer can wait up to 12 seconds
+for relay setup. Applications must handle loss and retry. GO_IDLE retires
+the affected session. Management can also select eager connections.
 
 ## Enrollment and operation
 
@@ -67,14 +83,14 @@ connection, in which case the device also initiates offers.
    pyserial from the ESP-IDF environment.
 3. Run `python3 tools/netbird/enroll.py PORT status`. Wait for wifi=1.
    Run the same command with `join` instead of `status`. Enter the HTTPS
-   management origin without a path, the controller's overlay IPv4 and a
+   management origin without a path, and a
    fresh single-use key with a short expiry. The device never echoes the
    request. A starting acknowledgement means only that tasks started.
 4. Check status and the management console. State 4 means a network map
    arrived. Expect relay=1. State 1 waits for time, 2 and
    3 connect and log in, 5 retries and 6 reports a fatal error. The IP
-   includes its prefix. Check `signal=1`, `visible=1` (remote peers),
-   `received` (raw firewall rules), `rules` (installed inbound entries)
+   includes its prefix. Check `signal=1`, `visible=N` (remote peers),
+   `received` (raw firewall rules), `rules` (installed entries)
    and `blocked=0`. A malformed or truncated map can block access even in
    state 4. A zero block flag alone does not grant access. Check `mtu`
    (1280 unless the server supplies 577–1420) and relay `reconnects`.
@@ -89,7 +105,7 @@ connection, in which case the device also initiates offers.
    bearer values in a protected client store. Never forward a token over
    the LAN in plaintext.
 5. Turn off USB debugging, restart and verify reconnect. Only the management
-   origin, controller IPv4, registration flag and device identity persist
+   origin, registration flag and device identity persist
    in NVS. A device with physical flash access can expose the private key
    on unencrypted boards. Use only physically controlled devices. A lost
    or refused enrollment requires a fresh key after removal.
@@ -103,9 +119,9 @@ connection, in which case the device also initiates offers.
 The client reconnects internally after transport failure. A full client
 restart requires a reboot. If a port disconnects before acknowledging a
 command, inspect status before any retry. Status is diagnostic only.
-The inbound packet filter requires a synchronized network map, the specified
-source IPv4, unfragmented IPv4 TCP to the HTTP port and the library ACL.
-The HTTP dispatch hook limits overlay requests to the existing API handler.
+Test a second permitted peer, an ungranted peer, one-way initiation, live
+revocation, reconnect and map capacity in an isolated group. Keep installation
+media on microSD. The HTTP dispatch hook limits overlay requests to the existing API handler.
 No new web provisioning route is added.
 
 ## Verification
@@ -121,7 +137,7 @@ dropped packets, watchdogs and the OTA slot size. Check the following cases.
   reject an expired key, then enroll once. Confirm no secrets in logs.
 - Verify MCP initialization, read-only RPC and screenshot on the controller.
   Reject API access via LAN IPv4 and IPv6 without sending a real token.
-  Reject overlay UI, WebSocket, unrelated ports, a second peer, removed ACL, expired
+  Reject overlay UI, WebSocket, ungranted ports, an unauthorized peer, removed ACL, expired
   or revoked tokens and disallowed roles. Verify local human control overrides.
 - Switch hotspots, interrupt relay and management independently, rotate the
   network map and reboot without a setup key. Check that the peer identity
