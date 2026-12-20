@@ -115,7 +115,11 @@ const jetkvm_ota_image_desc_t jetkvm_image_desc
 /* A side download's reads and handshakes time out after 30 seconds. */
 #define OTA_SIDE_STOP_WAIT_MS 35000
 #define OTA_TASK_PRIORITY 4
+#if JETKVM_NETBIRD
+#define OTA_AUTO_UPDATE_FIRST_DELAY_US (3LL * 60LL * 1000000LL)
+#else
 #define OTA_AUTO_UPDATE_FIRST_DELAY_US (15LL * 60LL * 1000000LL)
+#endif
 #define OTA_AUTO_UPDATE_INTERVAL_US (60LL * 60LL * 1000000LL)
 #define OTA_PROGRESS_PUSH_DIVISOR 100
 /* Unsynced clocks still need monotonic, non-null timestamps because the web
@@ -206,13 +210,20 @@ static esp_err_t config_load(jetkvm_ota_config_t *config)
     }
     if (size != sizeof(record) || record.magic != OTA_RECORD_MAGIC ||
         record.version != OTA_RECORD_VERSION ||
+        !memchr(record.config.update_api_url, 0, sizeof(record.config.update_api_url)) ||
         record.crc32 != ota_crc32(&record, offsetof(ota_record_t, crc32))) {
         ESP_LOGW(TAG, "ignoring malformed persisted OTA config");
+#if JETKVM_NETBIRD
+        config->auto_update_enabled = false;
+#endif
         return ESP_OK;
     }
     if (record.config.update_api_url[0] != '\0' &&
         !jetkvm_ota_validate_api_url(record.config.update_api_url)) {
         ESP_LOGW(TAG, "ignoring persisted invalid update API URL");
+#if JETKVM_NETBIRD
+        config->auto_update_enabled = false;
+#endif
         return ESP_OK;
     }
     *config = record.config;
@@ -584,6 +595,65 @@ static const char *fetch_release_keys(const char *update_api_url,
                              s_ota.signing_keys, &s_ota.signing_key_count, error);
 }
 
+#if JETKVM_NETBIRD
+static uint32_t last_api_s;
+
+void jetkvm_ota_note_api_activity(void)
+{
+    __atomic_store_n(&last_api_s, (uint32_t)(esp_timer_get_time() / 1000000) + 1U,
+                     __ATOMIC_RELEASE);
+}
+
+static bool owner_channel_locked(void)
+{
+    return JETKVM_OTA_OWNER_URL[0] && s_ota.config.auto_update_enabled &&
+           strcmp(s_ota.config.update_api_url, JETKVM_OTA_OWNER_URL) == 0;
+}
+
+static bool owner_idle(void)
+{
+    uint32_t last = __atomic_load_n(&last_api_s, __ATOMIC_ACQUIRE);
+    return !owner_api_recent((uint32_t)(esp_timer_get_time() / 1000000) + 1U, last) &&
+           !jetkvm_ota_session_active();
+}
+
+static bool owner_install_ready(void)
+{
+    xSemaphoreTake(s_ota.lock, portMAX_DELAY);
+    bool enabled = owner_channel_locked() && !s_ota.stopping;
+    xSemaphoreGive(s_ota.lock);
+    return enabled && owner_idle();
+}
+
+static bool owner_new_offer(const jetkvm_ota_metadata_t *metadata)
+{
+    char previous[JETKVM_OTA_VERSION_CAPACITY] = {0};
+    size_t size = sizeof(previous);
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(OTA_NVS_NAMESPACE, NVS_READONLY, &handle);
+    if (err == ESP_OK) {
+        err = nvs_get_str(handle, "attempt", previous, &size);
+        nvs_close(handle);
+    }
+    return (err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) &&
+           owner_auto_offer(JETKVM_OTA_OWNER_URL, metadata->system_version,
+                            metadata->system_url, metadata->system_sig_url, previous);
+}
+
+/* Persist before selecting the boot slot so a rollback cannot loop. */
+static esp_err_t owner_record_attempt(const char *version)
+{
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (err == ESP_OK) {
+        err = nvs_set_str(handle, "attempt", version);
+        if (err == ESP_OK) err = nvs_commit(handle);
+        nvs_close(handle);
+    }
+    return err;
+}
+#endif
+
 /* ---- component installers (run on the OTA task) ---- */
 
 static void mark_download_progress(float *last_pushed, float progress)
@@ -609,6 +679,7 @@ static void mark_download_progress(float *last_pushed, float progress)
  * needs none. A failed check writes its reason into check_error and returns
  * OTA_ERR_REPORTED. */
 static esp_err_t install_system(const char *url, const char *expected_hash,
+                                bool automatic,
                                 const uint8_t *signature, size_t signature_length,
                                 char check_error[JETKVM_OTA_SIGNATURE_ERROR_MAX])
 {
@@ -616,6 +687,8 @@ static esp_err_t install_system(const char *url, const char *expected_hash,
     if (!signature || !signature_length) {
         return ESP_ERR_INVALID_ARG;
     }
+#else
+    (void)automatic;
 #endif
     const esp_partition_t *target = esp_ota_get_next_update_partition(NULL);
     if (target == NULL) {
@@ -675,6 +748,12 @@ static esp_err_t install_system(const char *url, const char *expected_hash,
      * instead of stalling the whole system on one up-front multi-megabyte
      * erase; the load (and the flash activity before the final reboot) is
      * spread across the entire download. */
+#if JETKVM_NETBIRD
+    if (automatic && !owner_install_ready()) {
+        result = ESP_ERR_INVALID_STATE;
+        goto done;
+    }
+#endif
     if ((result = esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES,
                                 &handle)) != ESP_OK) {
         goto done;
@@ -744,6 +823,12 @@ static esp_err_t install_system(const char *url, const char *expected_hash,
             if (filled < block) {
                 continue;
             }
+#if JETKVM_NETBIRD
+            if (automatic && !owner_install_ready()) {
+                result = ESP_ERR_INVALID_STATE;
+                goto done;
+            }
+#endif
             result = esp_ota_write(handle, chunk, filled);
             if (result != ESP_OK) {
                 goto done;
@@ -784,6 +869,16 @@ static esp_err_t install_system(const char *url, const char *expected_hash,
     if (result != ESP_OK) {
         goto done;
     }
+#if JETKVM_NETBIRD
+    if (automatic) {
+        if (!owner_install_ready()) {
+            result = ESP_ERR_INVALID_STATE;
+            goto done;
+        }
+        result = owner_record_attempt(s_ota.status.remote.system_version);
+        if (result != ESP_OK) goto done;
+    }
+#endif
     result = esp_ota_set_boot_partition(target);
     if (result != ESP_OK) {
         goto done;
@@ -846,9 +941,17 @@ static void erase_settings_for_reset_config(bool pinned)
 }
 
 /* The install's turn: a side download stops first. */
-static bool begin_install(void)
+static bool begin_install(bool manual)
 {
     xSemaphoreTake(s_ota.lock, portMAX_DELAY);
+#if JETKVM_NETBIRD
+    if (!manual && s_ota.side_active) {
+        xSemaphoreGive(s_ota.lock);
+        return false;
+    }
+#else
+    (void)manual;
+#endif
     s_ota.installing = true;
     void (*stop)(void *ctx) = s_ota.side_active ? s_ota.side_stop : NULL;
     void *ctx = s_ota.side_ctx;
@@ -865,6 +968,19 @@ static bool begin_install(void)
     return !__atomic_load_n(&s_ota.side_active, __ATOMIC_ACQUIRE);
 }
 
+static bool release_device_id(const char *origin, char *out, size_t capacity)
+{
+#if JETKVM_NETBIRD
+    if (JETKVM_OTA_OWNER_URL[0] && !strcmp(origin, JETKVM_OTA_OWNER_URL)) {
+        (void)snprintf(out, capacity, "mini-w");
+        return true;
+    }
+#else
+    (void)origin;
+#endif
+    return jetkvm_device_state_get_id(out, capacity) == ESP_OK;
+}
+
 static void run_update(const ota_request_t *request)
 {
     jetkvm_ota_config_t config;
@@ -875,12 +991,19 @@ static void run_update(const ota_request_t *request)
     xSemaphoreGive(s_ota.lock);
     notify_state_listener();
 
+#if JETKVM_NETBIRD
+    if (!request->manual && (request->reset_config || request->include_prerelease ||
+        strcmp(config.update_api_url, JETKVM_OTA_OWNER_URL) || !owner_install_ready())) {
+        set_error("owner auto-update deferred");
+        return;
+    }
+#endif
     if (!jetkvm_ota_validate_api_url(config.update_api_url)) {
         set_error("no update server is configured");
         return;
     }
     char device_id[32] = {0};
-    if (jetkvm_device_state_get_id(device_id, sizeof(device_id)) != ESP_OK) {
+    if (!release_device_id(config.update_api_url, device_id, sizeof(device_id))) {
         set_error("device identity unavailable");
         return;
     }
@@ -942,7 +1065,8 @@ static void run_update(const ota_request_t *request)
         return;
     }
 #if JETKVM_NETBIRD
-    if (!request->manual || !owner_version_allowed(
+    if ((!request->manual && (!owner_install_ready() || !owner_new_offer(&metadata))) ||
+        !owner_version_allowed(
             s_ota.status.local_system_version, metadata.system_version,
             request->system_constraint,
             strcmp(config.update_api_url, JETKVM_OTA_DEFAULT_API_URL) == 0)) {
@@ -950,10 +1074,16 @@ static void run_update(const ota_request_t *request)
         return;
     }
 #endif
-    if (!begin_install()) {
+    if (!begin_install(request->manual)) {
         set_error("the OS Services update did not stop; try again");
         return;
     }
+#if JETKVM_NETBIRD
+    if (!request->manual && !owner_install_ready()) {
+        set_error("owner auto-update deferred");
+        return;
+    }
+#endif
     if (s_ota.hooks.video_pause) {
         s_ota.hooks.video_pause(true, s_ota.hooks.video_pause_ctx);
     }
@@ -988,7 +1118,7 @@ static void run_update(const ota_request_t *request)
     }
     if (installed == ESP_OK) {
         installed = install_system(metadata.system_url, metadata.system_hash,
-                                   signature, signature_length, reason);
+                                   !request->manual, signature, signature_length, reason);
         if (installed == OTA_ERR_REPORTED) {
             (void)snprintf(error, sizeof(error), OTA_ERROR_VERIFY "%s", reason);
         }
@@ -1029,6 +1159,25 @@ static void run_update(const ota_request_t *request)
                                         request->system_constraint[0] != '\0');
     }
     if (s_ota.hooks.reboot) {
+#if JETKVM_NETBIRD
+        if (!request->manual) {
+            /* The new slot is committed. A session arriving during that last
+             * flash operation can still use the old image until idle. */
+            if (!owner_idle()) {
+                if (s_ota.hooks.video_pause)
+                    s_ota.hooks.video_pause(false, s_ota.hooks.video_pause_ctx);
+                while (!owner_idle()) {
+                    xSemaphoreTake(s_ota.lock, portMAX_DELAY);
+                    bool stopping = s_ota.stopping;
+                    xSemaphoreGive(s_ota.lock);
+                    if (stopping) return;
+                    vTaskDelay(pdMS_TO_TICKS(1000));
+                }
+            }
+            s_ota.hooks.reboot(NULL, s_ota.hooks.reboot_ctx);
+            return;
+        }
+#endif
         s_ota.hooks.reboot("/settings/general/update", s_ota.hooks.reboot_ctx);
     }
 }
@@ -1044,7 +1193,11 @@ static bool auto_update_due(void)
     if (!jetkvm_time_sync_ready()) {
         return false;
     }
+#if JETKVM_NETBIRD
+    return owner_channel_locked() && owner_idle() && !s_ota.side_active;
+#else
     return !jetkvm_ota_session_active();
+#endif
 }
 
 static void ota_task(void *arg)
@@ -1116,8 +1269,10 @@ esp_err_t jetkvm_ota_start(const jetkvm_ota_hooks_t *hooks)
         config_defaults(&s_ota.config);
     }
 #if JETKVM_NETBIRD
-    s_ota.config.auto_update_enabled = false;
-    memset(s_ota.config.update_api_url, 0, sizeof(s_ota.config.update_api_url));
+    s_ota.config.auto_update_enabled = err == ESP_OK && JETKVM_OTA_OWNER_URL[0] &&
+                                       s_ota.config.auto_update_enabled;
+    (void)snprintf(s_ota.config.update_api_url, sizeof(s_ota.config.update_api_url),
+                   "%s", JETKVM_OTA_OWNER_URL);
 #endif
     jetkvm_ota_local_versions(s_ota.status.local_app_version,
                    sizeof(s_ota.status.local_app_version),
@@ -1202,7 +1357,7 @@ esp_err_t jetkvm_ota_set_update_api_url(const char *url)
 esp_err_t jetkvm_ota_set_auto_update(bool enabled)
 {
 #if JETKVM_NETBIRD
-    if (enabled) {
+    if (enabled && !JETKVM_OTA_OWNER_URL[0]) {
         return ESP_ERR_NOT_SUPPORTED;
     }
 #endif
@@ -1210,10 +1365,17 @@ esp_err_t jetkvm_ota_set_auto_update(bool enabled)
         return ESP_ERR_INVALID_STATE;
     }
     xSemaphoreTake(s_ota.lock, portMAX_DELAY);
+    bool previous = s_ota.config.auto_update_enabled;
     s_ota.config.auto_update_enabled = enabled;
+#if JETKVM_NETBIRD
+    jetkvm_ota_config_t persisted = { .auto_update_enabled = enabled };
+    esp_err_t saved = config_save(&persisted);
+#else
+    esp_err_t saved = persist_config();
+#endif
+    if (saved != ESP_OK) s_ota.config.auto_update_enabled = previous;
     s_ota.next_auto_update_us =
         esp_timer_get_time() + OTA_AUTO_UPDATE_INTERVAL_US;
-    esp_err_t saved = persist_config();
     xSemaphoreGive(s_ota.lock);
     return saved;
 }
@@ -1284,7 +1446,7 @@ esp_err_t jetkvm_ota_check_update(const char *app_constraint,
         return ESP_OK;
     }
     char device_id[32] = {0};
-    if (jetkvm_device_state_get_id(device_id, sizeof(device_id)) != ESP_OK) {
+    if (!release_device_id(config.update_api_url, device_id, sizeof(device_id))) {
         return ESP_ERR_INVALID_STATE;
     }
     char url[JETKVM_OTA_RELEASES_URL_CAPACITY];

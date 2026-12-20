@@ -102,6 +102,23 @@ static void test_bypass_rule(void)
     assert(!owner_version_allowed("1.0.0", "1.0.1", "", true));
     assert(!owner_version_allowed("1.0.0", "1.0.1-dev", "1.0.1-dev", true));
     assert(owner_version_allowed("1.0.0", "0.9.9", "0.9.9", true));
+    const char *image = "https://owner.example/jetkvm-mini-1.0.1.bin";
+    const char *sig = "https://owner.example/jetkvm-mini-1.0.1.bin.sig";
+    assert(owner_auto_offer(owner, "1.0.1", image, sig, ""));
+    assert(owner_auto_offer(owner, "1.0.1", image, sig, "1.0.0"));
+    assert(!owner_auto_offer(owner, "1.0.1", image, sig, "1.0.1"));
+    assert(!owner_auto_offer(owner, "1.0.1", image, sig, "1.0.2"));
+    assert(!owner_auto_offer(owner, "1.0.1", image, sig, "invalid"));
+    assert(!owner_auto_offer(owner, "1.0.1-dev", "https://owner.example/jetkvm-mini-1.0.1-dev.bin",
+                            "https://owner.example/jetkvm-mini-1.0.1-dev.bin.sig", ""));
+    assert(!owner_auto_offer(stock, "1.0.1", image, sig, ""));
+    assert(!owner_auto_offer(owner, "1.0.1", image, "https://other.invalid/image.sig", ""));
+    assert(!owner_auto_offer(owner, "1.0.1", "https://other.invalid/image", sig, ""));
+    assert(!owner_auto_offer(owner, "1.0.2", image, sig, ""));
+    assert(!owner_api_recent(5, 0));
+    assert(owner_api_recent(310, 11));
+    assert(!owner_api_recent(311, 11));
+    assert(owner_api_recent(4, UINT32_MAX - 100));
 #else
     /* version, the user asked for it, the device takes prereleases */
     assert(!jetkvm_ota_signature_bypass("1.0.0", false, false));

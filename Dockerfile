@@ -46,6 +46,7 @@ COPY --from=ui /src/frontend/jetkvm-ui/dist-p4 frontend/jetkvm-ui/dist-p4
 ARG VERSION
 ARG BOARD
 ARG NETBIRD=OFF
+ARG OTA_OWNER_URL=
 ARG OTA_OWNER_FINGERPRINT=
 ARG MOCK_CLOUD_JWKS_URL=
 ARG WIFI_SETUP_LOG_CODE=0
@@ -79,7 +80,7 @@ RUN --mount=type=cache,target=/component-cache,sharing=locked \
     fi && \
     configure() { \
         idf.py -B /build -DSDKCONFIG=/build/sdkconfig -DPROJECT_VER="$VERSION" \
-            -DJETKVM_NETBIRD="$NETBIRD" -DJETKVM_OTA_OWNER_FINGERPRINT="$OTA_OWNER_FINGERPRINT" \
+            -DJETKVM_NETBIRD="$NETBIRD" -DJETKVM_OTA_OWNER_URL="$OTA_OWNER_URL" -DJETKVM_OTA_OWNER_FINGERPRINT="$OTA_OWNER_FINGERPRINT" \
             -DJETKVM_BOARD_VARIANT="$BOARD" -DJETKVM_WIFI_SETUP_LOG_CODE="$WIFI_SETUP_LOG_CODE" \
             -DJETKVM_MOCK_CLOUD_JWKS_URL="$MOCK_CLOUD_JWKS_URL" "${defaults[@]}" reconfigure; \
     } && \
