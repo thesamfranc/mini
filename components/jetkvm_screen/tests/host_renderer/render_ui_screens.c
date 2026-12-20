@@ -16,6 +16,8 @@
 #include "jetkvm_screen_access_point.h"
 #include "jetkvm_screen_local_access.h"
 #include "jetkvm_screen_usb_debugging.h"
+#include "jetkvm_screen_netbird.h"
+#include "include/jetkvm_netbird_status.h"
 #include "fonts.h"
 #include "screens.h"
 #include "ui.h"
@@ -270,6 +272,37 @@ int main(int argc, char **argv)
     }
 
 #if JETKVM_BOARD_WIFI
+    lv_obj_add_state(objects.usb_status_label, LV_STATE_CHECKED);
+    lv_obj_add_state(objects.hdmi_status_label, LV_STATE_CHECKED);
+    lv_obj_t *wifi_row = host_ui_wifi_row("JetKVM-Lab-5G", 0x22c55e);
+    for (uint8_t status = JETKVM_NB_OFFLINE; status <= JETKVM_NB_DEGRADED; ++status) {
+        jetkvm_screen_netbird_apply(status);
+        lv_obj_t *row = lv_obj_get_child(objects.home_status_container, -1);
+        lv_obj_t *value = lv_obj_get_child(row, 1);
+        for (size_t i = 0; i < sizeof(turns) / sizeof(turns[0]); ++i) {
+            char name[40];
+            snprintf(name, sizeof(name), "netbird-%s-%u", lv_label_get_text(value), (unsigned)turns[i]);
+            jetkvm_screen_buttons_set_rotation(turns[i]);
+            if (render_active(argv[1], SCREEN_ID_HOME_SCREEN, name) != 0) return 1;
+            lv_area_t bounds, label, icon, info, wifi;
+            lv_obj_get_content_coords(objects.home_screen, &bounds);
+            lv_obj_get_coords(value, &label);
+            lv_obj_get_coords(lv_obj_get_child(row, 0), &icon);
+            lv_obj_get_content_coords(objects.home_info_container, &info);
+            lv_obj_get_coords(wifi_row, &wifi);
+            if (label.x1 <= icon.x2 || label.x2 > bounds.x2 || label.y2 > bounds.y2 ||
+                icon.y2 > bounds.y2 || wifi.y2 > info.y2) {
+                fprintf(stderr, "%s clipped: icon %d,%d label %d,%d,%d bounds %d,%d wifi %d/%d\n",
+                        name, icon.x2, icon.y2, label.x1, label.x2, label.y2, bounds.x2,
+                        bounds.y2, wifi.y2, info.y2);
+                return 1;
+            }
+        }
+    }
+    jetkvm_screen_netbird_apply(JETKVM_NB_HIDDEN);
+    lv_obj_remove_state(objects.usb_status_label, LV_STATE_CHECKED);
+    lv_obj_remove_state(objects.hdmi_status_label, LV_STATE_CHECKED);
+
     /* Access point mode. While the access point starts, the no-network
      * screen says so (jetkvm_screen.c sets these two texts). Once it runs,
      * the home screen names the mode in its header and shows the address,

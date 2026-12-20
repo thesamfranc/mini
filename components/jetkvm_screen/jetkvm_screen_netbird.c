@@ -1,0 +1,63 @@
+#include "jetkvm_screen_netbird.h"
+#include "include/jetkvm_netbird_status.h"
+
+#include "lvgl.h"
+#include "ui/screens.h"
+#include "ui/styles.h"
+
+extern const lv_image_dsc_t netbird_mark;
+
+static lv_obj_t *row, *value;
+
+static lv_obj_t *container(lv_obj_t *parent, int32_t width)
+{
+    lv_obj_t *obj = lv_obj_create(parent);
+    lv_obj_set_size(obj, width, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_all(obj, 0, 0);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(obj, 0, 0);
+    lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    return obj;
+}
+
+static void create_row(void)
+{
+    row = container(objects.home_status_container, LV_PCT(100));
+    add_style_flow_row_space_between(row);
+    lv_obj_t *indicator = container(row, LV_SIZE_CONTENT);
+    add_style_flow_row_start_center(indicator);
+    lv_image_set_src(lv_image_create(indicator), &netbird_mark);
+    lv_obj_t *name = lv_label_create(indicator);
+    add_style_label_font16(name);
+    lv_label_set_text_static(name, "NETBIRD");
+    value = lv_label_create(row);
+    add_style_label_font16(value);
+}
+
+void jetkvm_screen_netbird_apply(uint8_t status)
+{
+    static const struct {
+        const char *text;
+        uint32_t color;
+    } states[] = {
+        [JETKVM_NB_HIDDEN] = {NULL, 0},
+        [JETKVM_NB_OFFLINE] = {"Offline", 0x808080},
+        [JETKVM_NB_CONNECTING] = {"Connecting", 0xeab308},
+        [JETKVM_NB_CONNECTED] = {"Connected", 0x22c55e},
+        [JETKVM_NB_ERROR] = {"Error", 0xef4444},
+        [JETKVM_NB_DEGRADED] = {"Degraded", 0xeab308},
+    };
+    static uint8_t previous;
+    if (status >= sizeof(states) / sizeof(states[0])) status = 0;
+    if (status == previous) return;
+    if (!row) create_row();
+    if (!status || !previous) {
+        lv_obj_set_flex_grow(objects.home_info_container, status ? 1 : 0);
+        lv_obj_set_flag(row, LV_OBJ_FLAG_HIDDEN, !status);
+    }
+    previous = status;
+    if (status) {
+        lv_label_set_text_static(value, states[status].text);
+        lv_obj_set_style_text_color(value, lv_color_hex(states[status].color), 0);
+    }
+}

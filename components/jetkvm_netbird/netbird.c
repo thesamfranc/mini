@@ -1,5 +1,6 @@
 #include "jetkvm_netbird.h"
 #include "policy.h"
+#include "jetkvm_netbird_status.h"
 
 #include <stdatomic.h>
 #include <stdio.h>
@@ -30,6 +31,21 @@ static enrollment_t config;
 static atomic_bool synced;
 static _Atomic uint32_t overlay;
 static atomic_bool removing;
+static atomic_uchar startup = JETKVM_NB_HIDDEN;
+
+uint8_t jetkvm_netbird_status(bool online)
+{
+    uint8_t phase = atomic_load(&startup);
+    if (phase != JETKVM_NB_CONNECTING || atomic_load(&removing))
+        return atomic_load(&removing) ? JETKVM_NB_HIDDEN : phase;
+    nbl_status_t s;
+    nbl_get_status(&s);
+    if (s.state == NBL_FATAL) return JETKVM_NB_ERROR;
+    if (!online || s.state == NBL_RETRY_WAIT) return JETKVM_NB_OFFLINE;
+    if (s.state != NBL_SYNCED) return JETKVM_NB_CONNECTING;
+    return atomic_load(&synced) && s.signal_up && s.relay_up
+        ? JETKVM_NB_CONNECTED : JETKVM_NB_DEGRADED;
+}
 
 void jetkvm_netbird_admit(bool ready, uint32_t ip)
 {
@@ -91,8 +107,10 @@ static bool store(bool erase)
 static esp_err_t start(const char *key)
 {
     (void)jetkvm_time_sync_wait(pdMS_TO_TICKS(2500));
-    return nbl_start(&(nbl_config_t){.management_url = config.origin,
+    esp_err_t result = nbl_start(&(nbl_config_t){.management_url = config.origin,
                                     .setup_key = key, .hostname = "jetkvm-mini"});
+    atomic_store(&startup, result == ESP_OK ? JETKVM_NB_CONNECTING : JETKVM_NB_ERROR);
+    return result;
 }
 
 static void reply(const char *msg)
@@ -147,6 +165,8 @@ static void command(char *line, esp_err_t *saved, bool *attempted)
 static void worker(void *arg)
 {
     esp_err_t saved = load();
+    if (saved != ESP_ERR_NVS_NOT_FOUND)
+        atomic_store(&startup, saved == ESP_OK ? JETKVM_NB_OFFLINE : JETKVM_NB_ERROR);
     bool attempted = false;
     bool usb = jetkvm_usb_debugging_active();
     char line[256];
@@ -182,6 +202,8 @@ static void worker(void *arg)
 
 void jetkvm_netbird_start(void)
 {
-    if (xTaskCreate(worker, "nb_setup", 6144, NULL, 3, NULL) != pdPASS)
+    if (xTaskCreate(worker, "nb_setup", 6144, NULL, 3, NULL) != pdPASS) {
+        atomic_store(&startup, JETKVM_NB_ERROR);
         reply("worker-error");
+    }
 }

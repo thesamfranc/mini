@@ -1,5 +1,6 @@
 idf_component_register(SRCS "netbird.c" "policy.c" "../jetkvm_tailscale/tunnel_input.c"
     INCLUDE_DIRS "include"
+    PRIV_INCLUDE_DIRS "../jetkvm_screen/include"
     PRIV_REQUIRES jetkvm_time_sync netbird_lite jetkvm_usb_debugging esp_netif esp_hal_usb
                   esp_system lwip nvs_flash freertos)
 

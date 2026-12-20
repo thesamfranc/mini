@@ -112,6 +112,7 @@ typedef struct {
     jetkvm_screen_cloud_state_t cloud_state;
     uint32_t active_sessions;
     bool hdmi_connected;
+    uint8_t netbird_status;
 
     /* Whether the host has mounted the USB device. The screen shows it in
      * the USB status label as Connected or Disconnected. */

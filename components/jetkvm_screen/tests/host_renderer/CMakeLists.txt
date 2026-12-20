@@ -29,6 +29,8 @@ add_library(jetkvm_ui STATIC
     "${COMPONENT_DIR}/jetkvm_screen_home_address.c"
     "${COMPONENT_DIR}/jetkvm_screen_orientation.c"
     "${COMPONENT_DIR}/jetkvm_screen_usb_debugging.c"
+    "${COMPONENT_DIR}/jetkvm_screen_netbird.c"
+    "${COMPONENT_DIR}/assets/netbird_mark.c"
     "${COMPONENT_DIR}/jetkvm_screen_local_access.c"
     "${COMPONENT_DIR}/jetkvm_screen_regulatory.c"
     "${COMPONENT_DIR}/jetkvm_screen_access_point.c"

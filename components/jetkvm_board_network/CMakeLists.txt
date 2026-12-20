@@ -1,6 +1,11 @@
+if("$ENV{JETKVM_NETBIRD}" STREQUAL "ON")
+    set(_netbird_dep jetkvm_netbird)
+endif()
+
 idf_component_register(
     SRCS "jetkvm_board_network.c"
     INCLUDE_DIRS "include"
+    PRIV_REQUIRES ${_netbird_dep}
     REQUIRES
         esp_app_format esp_eth esp_event esp_netif esp_system
         espressif__ip101 freertos heap jetkvm_access jetkvm_cloud_service
