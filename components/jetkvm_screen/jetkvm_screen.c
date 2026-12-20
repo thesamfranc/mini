@@ -1,3 +1,4 @@
+#include "jetkvm_screen_colors.h"
 #include "local_display_settings.h"
 #include "jetkvm_screen.h"
 
@@ -760,8 +761,8 @@ static void set_wifi_status(bool visible, const char *ssid,
                    ssid != NULL && ssid[0] != '\0' ? ssid : "...");
     uint32_t signal_color = 0x808080U;
     if (signal_valid) {
-        signal_color = rssi >= -55 ? 0x22c55eU :
-                       rssi >= -67 ? 0x84cc16U :
+        signal_color = rssi >= -55 ? SCREEN_FRESH_ENERGY :
+                       rssi >= -67 ? SCREEN_FRESH_MID :
                        rssi >= -75 ? 0xeab308U : 0xef4444U;
     }
     lv_obj_set_style_text_color(s_wifi_signal_icon,

@@ -1,3 +1,4 @@
+#include "jetkvm_screen_colors.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdint.h>
@@ -31,7 +32,7 @@
 static void set_representative_text(void)
 {
     jetkvm_screen_home_address_set("192.168.0.105");
-    (void)host_ui_wifi_row("JetKVM-Lab-5G", 0x22c55e);
+    (void)host_ui_wifi_row("JetKVM-Lab-5G", SCREEN_FRESH_ENERGY);
     lv_label_set_text(objects.usb_status_label, "Connected");
     lv_label_set_text(objects.hdmi_status_label, "Connected");
     lv_label_set_text(objects.system_version, "ESP-IDF 6.0.2");
@@ -274,7 +275,7 @@ int main(int argc, char **argv)
 #if JETKVM_BOARD_WIFI
     lv_obj_add_state(objects.usb_status_label, LV_STATE_CHECKED);
     lv_obj_add_state(objects.hdmi_status_label, LV_STATE_CHECKED);
-    lv_obj_t *wifi_row = host_ui_wifi_row("JetKVM-Lab-5G", 0x22c55e);
+    lv_obj_t *wifi_row = host_ui_wifi_row("JetKVM-Lab-5G", SCREEN_FRESH_ENERGY);
     for (uint8_t status = JETKVM_NB_OFFLINE; status <= JETKVM_NB_DEGRADED; ++status) {
         jetkvm_screen_netbird_apply(status);
         lv_obj_t *row = lv_obj_get_child(objects.home_status_container, -1);
@@ -316,7 +317,7 @@ int main(int argc, char **argv)
         return 1;
     }
     jetkvm_screen_home_address_set("192.168.4.1");
-    (void)host_ui_wifi_row("JetKVM_A1B2C3", 0x22c55e);
+    (void)host_ui_wifi_row("JetKVM_A1B2C3", SCREEN_FRESH_ENERGY);
     (void)jetkvm_screen_access_point_apply(true, "JetKVM_A1B2C3", "kq7n-x4pd-9hue", 1);
     jetkvm_screen_buttons_set_access_point(true);
     loadScreen(SCREEN_ID_HOME_SCREEN);

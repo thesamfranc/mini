@@ -106,7 +106,7 @@ export default function MetricsChart({
           type="monotone"
           isAnimationActive={false}
           dataKey="value"
-          stroke="rgb(29 78 216)"
+          stroke="var(--color-accent-ink)"
           strokeLinecap="round"
           strokeWidth={2}
           unit={unit}

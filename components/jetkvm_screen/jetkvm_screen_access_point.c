@@ -1,3 +1,4 @@
+#include "jetkvm_screen_colors.h"
 #include "jetkvm_screen_access_point.h"
 
 #include <stddef.h>
@@ -24,8 +25,7 @@ static char s_qr_text[JETKVM_SCREEN_ACCESS_POINT_QR_TEXT_CAPACITY];
 #define QR_SIZE (33 * 4)
 /* The light margin that a reader needs around the symbol: 4 modules. */
 #define QR_MARGIN (4 * 4)
-/* The blue of the no-network screen's second line. */
-#define COLOR_MODE 0x4f8cff
+#define COLOR_MODE SCREEN_PLUM_INK
 
 static void clicked(lv_event_t *event)
 {

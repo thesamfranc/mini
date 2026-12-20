@@ -10,6 +10,7 @@
  * does a device that joins. The Ethernet board has neither the entry nor the
  * row nor the code.
  */
+#include "jetkvm_screen_colors.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -228,7 +229,7 @@ int main(void)
     snprintf(text, sizeof(text), "%c%c%c%c-%c%c%c%c-%c%c%c%c", letter, letter, letter, letter,
              letter, letter, letter, letter, letter, letter, letter, letter);
     jetkvm_screen_home_address_set("192.168.4.1");
-    lv_obj_t *wifi_row = host_ui_wifi_row(ssid, 0x22c55e);
+    lv_obj_t *wifi_row = host_ui_wifi_row(ssid, SCREEN_FRESH_ENERGY);
     expect(!jetkvm_screen_access_point_apply(true, ssid, text, 0),
            "a state with the access point running reports a turn-on");
     expect(!hidden(row), "the home screen does not show the password row while the access point runs");

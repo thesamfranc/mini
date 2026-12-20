@@ -1,3 +1,4 @@
+#include "jetkvm_screen_colors.h"
 #include "jetkvm_screen_buttons.h"
 
 #if CONFIG_JETKVM_SCREEN_BUTTONS
@@ -92,9 +93,9 @@ static const char *TAG = "screen_buttons";
 #define PILLAR_BOTTOM_DOT_Y 207
 
 #define COLOR_STRIP 0x111111
-#define COLOR_DIM 0x94a3b8
-#define COLOR_ACTIVE 0x86b0ff
-#define COLOR_TRACK 0x29364b
+#define COLOR_DIM SCREEN_PLUM_MUTED
+#define COLOR_ACTIVE SCREEN_PLUM_INK
+#define COLOR_TRACK SCREEN_ENERGY_PLUM
 
 #if LV_FONT_MONTSERRAT_16
 #define ICON_FONT lv_font_montserrat_16
@@ -429,10 +430,12 @@ static void menu_style(lv_obj_t **buttons, unsigned count)
 {
     for (unsigned i = 0; i < count; i++) {
         no_grow(buttons[i]);
-        /* Fill only: an outline sits outside the row and the container clips it. */
-        lv_obj_set_style_bg_color(buttons[i], lv_color_hex(0x1d4ed8), LV_STATE_FOCUSED);
+        /* Use an inner border because the container clips focus outlines. */
+        lv_obj_set_style_bg_color(buttons[i], lv_color_hex(SCREEN_ENERGY_PLUM), LV_STATE_FOCUSED);
         lv_obj_set_style_outline_width(buttons[i], 0, LV_STATE_FOCUSED);
-        lv_obj_set_style_border_width(buttons[i], 0, LV_STATE_FOCUSED);
+        lv_obj_set_style_border_color(buttons[i], lv_color_hex(SCREEN_PLUM_INK), LV_STATE_FOCUSED);
+        lv_obj_set_style_border_opa(buttons[i], LV_OPA_COVER, LV_STATE_FOCUSED);
+        lv_obj_set_style_border_width(buttons[i], 1, LV_STATE_FOCUSED);
     }
 }
 

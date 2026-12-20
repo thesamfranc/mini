@@ -12,7 +12,7 @@ export type StatusCardState = "offer" | "busy" | "done" | "failed";
 const fills: Record<StatusCardState, string> = {
   offer: "bg-accent",
   busy: "bg-accent",
-  done: "bg-green-600",
+  done: "bg-fresh",
   failed: "bg-red-500",
 };
 

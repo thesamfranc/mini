@@ -1,3 +1,4 @@
+#include "../jetkvm_screen_colors.h"
 #include "styles.h"
 #include "images.h"
 #include "fonts.h"
@@ -339,7 +340,7 @@ void remove_style_label_font_bold30(lv_obj_t *obj) {
 void init_style_header_link_MAIN_DEFAULT(lv_style_t *style) {
     init_style_label_font16_MAIN_DEFAULT(style);
     
-    lv_style_set_text_color(style, lv_color_hex(0xff1d4ed8));
+    lv_style_set_text_color(style, lv_color_hex(SCREEN_PLUM_INK));
     lv_style_set_text_opa(style, 255);
     lv_style_set_text_font(style, &ui_font_font_book20);
     lv_style_set_text_align(style, LV_TEXT_ALIGN_CENTER);
@@ -436,7 +437,7 @@ void remove_style_menu_button_label(lv_obj_t *obj) {
 //
 
 void init_style_info_headline_label_MAIN_DEFAULT(lv_style_t *style) {
-    lv_style_set_text_color(style, lv_color_hex(0xff94a3b8));
+    lv_style_set_text_color(style, lv_color_hex(SCREEN_PLUM_MUTED));
     lv_style_set_text_font(style, &ui_font_font_book20);
 };
 
