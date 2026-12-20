@@ -6,7 +6,7 @@ import { Link } from "react-router";
 
 import { cx } from "@/cva.config";
 import { buildCloudUrl } from "@/utils";
-import DeviceImage from "@assets/jetkvm-device-still.webp";
+import { DeviceImage } from "@assets/device-art";
 import { Button, LinkButton } from "@components/Button";
 import { FluidHighlight } from "@components/FluidHighlight";
 import { m } from "@localizations/messages.js";

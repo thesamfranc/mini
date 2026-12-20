@@ -2,8 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { cx } from "@/cva.config";
-import MiniRender from "@assets/jetkvm-mini-render.webp";
-import JetKVMRender from "@assets/jetkvm-render.webp";
+import { JetKVMRender, MiniRender } from "@assets/device-art";
 import LogoBlueIcon from "@assets/logo-blue.svg";
 import LogoWhiteIcon from "@assets/logo-white.svg";
 import { m } from "@localizations/messages.js";
