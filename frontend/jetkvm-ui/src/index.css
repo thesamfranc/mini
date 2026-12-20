@@ -41,7 +41,6 @@
   --color-fresh: #b3df84;
   --color-fresh-ink: #416124;
 
-  /* Standalone components also use the Tailwind blue and green scales. */
   --color-blue-50: #faf3f7;
   --color-blue-100: #eadde5;
   --color-blue-300: #eadde5;
@@ -399,7 +398,6 @@
   }
 }
 
-/* Keep small Fresh Energy indicators distinct on light surfaces. */
 .rounded-full.bg-green-500:not(:where(.dark, .dark *)) {
   outline: 1px solid var(--color-fresh-ink);
   outline-offset: -1px;
