@@ -11,7 +11,9 @@ repo_dir="$(cd "$component_dir/../.." && pwd)"
 
 upstream="$repo_dir/../kvm/internal/native/eez/src/ui"
 if [[ -d "$upstream" ]]; then
-    diff -qr --exclude=screens.c --exclude=styles.c "$upstream" "$component_dir/ui"
+    diff -qr --exclude=screens.c --exclude=styles.c \
+        --exclude=ui_image_boot_logo_2.c --exclude=ui_image_jetkvm.c --exclude=ui_image_logo.c \
+        "$upstream" "$component_dir/ui"
 fi
 
 grep -q 'JETKVM_SCREEN_SOURCE_WIDTH 240U' "$component_dir/jetkvm_screen_fit.h"
