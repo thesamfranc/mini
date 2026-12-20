@@ -169,7 +169,7 @@ export function ATXPowerControl() {
                 <span className="text-sm text-slate-600 dark:text-slate-400">
                   <LuHardDrive
                     strokeWidth={3}
-                    className={`mr-1 inline ${atxState?.hdd ? "text-blue-400" : "text-slate-300"}`}
+                    className={`mr-1 inline ${atxState?.hdd ? "text-accent-ink" : "text-slate-300"}`}
                   />
                   {m.atx_power_control_hdd_led()}
                 </span>

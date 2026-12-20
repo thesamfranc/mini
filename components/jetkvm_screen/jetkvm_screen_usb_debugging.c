@@ -1,3 +1,4 @@
+#include "jetkvm_screen_colors.h"
 #include "jetkvm_screen_usb_debugging.h"
 
 #include <stddef.h>
@@ -38,7 +39,7 @@ void jetkvm_screen_usb_debugging_init(void)
 
     s_note = lv_label_create(lv_obj_get_parent(s_button));
     add_style_label_font16(s_note);
-    lv_obj_set_style_text_color(s_note, lv_color_hex(0x94a3b8), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_note, lv_color_hex(SCREEN_PLUM_MUTED), LV_PART_MAIN);
     lv_obj_set_width(s_note, LV_PCT(100));
     lv_label_set_long_mode(s_note, LV_LABEL_LONG_WRAP);
     lv_label_set_text(s_note, "Takes effect at the next restart.");

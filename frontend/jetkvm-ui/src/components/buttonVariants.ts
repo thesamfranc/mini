@@ -9,7 +9,7 @@ export const sizes = {
 };
 
 export const themes = {
-  primary: "button-emphasis [--emphasis:var(--color-accent)]",
+  primary: "button-emphasis [--emphasis:var(--color-plum)] dark:outline dark:outline-plum-ink",
   danger: "button-emphasis [--emphasis:var(--color-danger)]",
   light: "bg-control text-ink shadow-xs ring-1 ring-line-strong ring-inset group-hover:bg-surface",
   lightDanger:

@@ -26,7 +26,7 @@ function Screen({ style }: { style: CSSProperties }) {
         <span className={`${bar} w-2.5`} />
         <span className={`${bar} w-4`} />
       </span>
-      <span className="mt-1.5 ml-1.5 block h-full rounded-tl-[3px] bg-linear-to-br from-indigo-400 via-blue-600 to-slate-900" />
+      <span className="mt-1.5 ml-1.5 block h-full rounded-tl-[3px] bg-linear-to-br from-plum-ink via-plum to-slate-900" />
     </span>
   );
 }

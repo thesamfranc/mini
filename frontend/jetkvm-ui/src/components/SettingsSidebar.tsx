@@ -243,7 +243,7 @@ export function SettingsSidebar({
                                       aria-hidden
                                       className={cx(
                                         "mr-1.5 size-3 shrink-0 transition-colors duration-300",
-                                        id === selected.id ? "text-[#18bcf2]" : "text-ink-faint",
+                                        id === selected.id ? "text-accent-ink" : "text-ink-faint",
                                       )}
                                     />
                                   )}

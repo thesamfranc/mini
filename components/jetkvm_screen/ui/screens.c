@@ -1,3 +1,4 @@
+#include "../jetkvm_screen_colors.h"
 #include <string.h>
 
 #include "screens.h"
@@ -204,7 +205,7 @@ void create_screen_no_network_screen() {
                             lv_label_set_long_mode(obj, LV_LABEL_LONG_DOT);
                             add_style_label_font16(obj);
 #if JETKVM_BOARD_WIFI
-                            lv_obj_set_style_text_color(obj, lv_color_hex(0xff4f8cff), LV_PART_MAIN | LV_STATE_DEFAULT);
+                            lv_obj_set_style_text_color(obj, lv_color_hex(SCREEN_PLUM_INK), LV_PART_MAIN | LV_STATE_DEFAULT);
                             lv_label_set_text(obj, "Visit jetkvm.com/wireless");
 #else
                             lv_label_set_text(obj, "Connect Ethernet cable");
@@ -454,7 +455,7 @@ void create_screen_home_screen() {
                                     lv_obj_add_flag(obj, LV_OBJ_FLAG_CHECKABLE);
                                     add_style_label_font16(obj);
                                     lv_obj_set_style_text_color(obj, lv_color_hex(0xff808080), LV_PART_MAIN | LV_STATE_DEFAULT);
-                                    lv_obj_set_style_text_color(obj, lv_color_hex(0xff22c55e), LV_PART_MAIN | LV_STATE_CHECKED);
+                                    lv_obj_set_style_text_color(obj, lv_color_hex(SCREEN_FRESH_ENERGY), LV_PART_MAIN | LV_STATE_CHECKED);
                                     lv_label_set_text(obj, "Unknown");
                                 }
                             }
@@ -516,7 +517,7 @@ void create_screen_home_screen() {
                                     lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
                                     lv_obj_add_flag(obj, LV_OBJ_FLAG_CHECKABLE);
                                     add_style_label_font16(obj);
-                                    lv_obj_set_style_text_color(obj, lv_color_hex(0xff22c55e), LV_PART_MAIN | LV_STATE_CHECKED);
+                                    lv_obj_set_style_text_color(obj, lv_color_hex(SCREEN_FRESH_ENERGY), LV_PART_MAIN | LV_STATE_CHECKED);
                                     lv_obj_set_style_text_color(obj, lv_color_hex(0xff808080), LV_PART_MAIN | LV_STATE_DEFAULT);
                                     lv_label_set_text(obj, "Unknown");
                                 }
@@ -2474,7 +2475,7 @@ void tick_screen_by_id(enum ScreensEnum screenId) {
 
 void create_screens() {
     lv_disp_t *dispp = lv_disp_get_default();
-    lv_theme_t *theme = lv_theme_default_init(dispp, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_RED), false, LV_FONT_DEFAULT);
+    lv_theme_t *theme = lv_theme_default_init(dispp, lv_color_hex(SCREEN_ENERGY_PLUM), lv_palette_main(LV_PALETTE_RED), false, LV_FONT_DEFAULT);
     lv_disp_set_theme(dispp, theme);
     
     create_screen_boot_screen();

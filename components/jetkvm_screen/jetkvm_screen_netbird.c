@@ -1,3 +1,4 @@
+#include "jetkvm_screen_colors.h"
 #include "jetkvm_screen_netbird.h"
 #include "include/jetkvm_netbird_status.h"
 
@@ -43,7 +44,7 @@ void jetkvm_screen_netbird_apply(uint8_t status)
         [JETKVM_NB_HIDDEN] = {NULL, 0},
         [JETKVM_NB_OFFLINE] = {"Offline", 0x808080},
         [JETKVM_NB_CONNECTING] = {"Connecting", 0xeab308},
-        [JETKVM_NB_CONNECTED] = {"Connected", 0x22c55e},
+        [JETKVM_NB_CONNECTED] = {"Connected", SCREEN_FRESH_ENERGY},
         [JETKVM_NB_ERROR] = {"Error", 0xef4444},
         [JETKVM_NB_DEGRADED] = {"Degraded", 0xeab308},
     };
