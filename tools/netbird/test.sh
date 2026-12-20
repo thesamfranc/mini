@@ -15,10 +15,13 @@ root="$tmp/netbird-esp32-$revision"
 patch="$PWD/patches/netbird-lite-idf6.patch"
 (cd "$root" && git apply "$patch")
 lib="$root/components/netbird_lite"
+cc -std=c11 -Wall -Wextra -Werror -DCONFIG_NBL_CT_ENTRIES=64 -I"$lib/src" \
+    tools/netbird/test_flows.c "$lib/src/nbl_acl.c" -o "$tmp/flows"
+"$tmp/flows"
 sed -n '
     /^static void set_state(/,/^}/p
     /^static peer_t \*peer_by_key(/,/^}/p
-    /^static atomic_uint active_tags;/p
+    /^static atomic_uint active_tags;/,/^}/p
     /^static bool peer_wake(/,/^}/p
     /^static void peer_sleep(/,/^}/p
     /^static void peer_mode(/,/^}/p

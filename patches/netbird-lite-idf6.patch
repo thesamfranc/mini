@@ -132,13 +132,27 @@
          ESP_LOGW(TAG, "%s", C.st.last_error);
          st_publish();
          return -1;
-@@ -481,6 +464,39 @@
+@@ -481,6 +464,54 @@
      }
      ESP_LOGI(TAG, "Signal -> %.8s: %s (%u B, rc %d)", p->key, type == signalexchange_Body_Type_OFFER ? "OFFER" : "ANSWER",
               (unsigned)o, rc);
 +}
 +
 +static atomic_uint active_tags;
++static atomic_uint wake_tags;
++static _Atomic uint32_t mapped_ips[MAX_PEERS];
++
++/* The lwIP task must never block on a control task waiting for tcpip_callback_wait. */
++bool nbl_mapped_peer(uint32_t ip, bool wake)
++{
++    if (!ip) return false;
++    for (unsigned i = 0; i < MAX_PEERS; ++i) {
++        if (atomic_load(&mapped_ips[i]) != ip) continue;
++        if (wake && !(atomic_load(&active_tags) & (1u << i))) atomic_fetch_or(&wake_tags, 1u << i);
++        return true;
++    }
++    return false;
++}
 +
 +static bool peer_wake(peer_t *p)
 +{
@@ -156,6 +170,7 @@
 +    p->need_answer = p->remote_known = p->up = p->wg_requested = false;
 +    p->offers = 0;
 +    p->remote_relay[0] = 0;
++    if (p->ip4 && nbl_wg_forget(p->ip4) != ESP_OK) C.restart = true;
 +    if (p->wg_slot >= 0 && nbl_wg_remove_peer(p->wg_slot) != ESP_OK) {
 +        C.restart = true;
 +    }
@@ -172,7 +187,7 @@
  }
 
  static void sig_on_msg(void *ctx, const uint8_t *msg, size_t len)
-@@ -521,6 +537,9 @@
+@@ -521,6 +552,9 @@
          return;
      }
      switch (b.type) {
@@ -182,16 +197,16 @@
      case signalexchange_Body_Type_OFFER:
      case signalexchange_Body_Type_ANSWER:
          ESP_LOGI(TAG, "%s from %.8s (version %s, relay %s)", b.type == signalexchange_Body_Type_OFFER ? "OFFER" : "ANSWER",
-@@ -534,6 +553,8 @@
+@@ -534,6 +568,8 @@
              ESP_LOGW(TAG, "Peer %.8s announced no relay server, no path to it", key);
              break;
          }
-+        /* Only an authenticated OFFER can open a dormant responder. */
++        /* A dormant peer rejects unsolicited answers. */
 +        if (p->wg_slot < 0 && (b.type != signalexchange_Body_Type_OFFER || !peer_wake(p))) break;
          memcpy(p->remote_relay, relay, sizeof(p->remote_relay));
          p->remote_known = true;
          if (b.type == signalexchange_Body_Type_OFFER) {
-@@ -660,7 +681,7 @@
+@@ -660,7 +696,7 @@
          if (C.sig_state != SIG_OPENING || strcmp(C.sig_open_host, C.sig_host) != 0 || C.sig_open_port != C.sig_port) {
              nbl_h2_free(h); /* no longer wanted */
          } else if (!h) {
@@ -200,7 +215,7 @@
              sig_fail("connection failed");
          } else {
              C.sig = h;
-@@ -723,11 +744,11 @@
+@@ -723,11 +759,11 @@
      char host[HOST_CAP];
      int port;
      if (proto != 0 && proto != 3 /* HTTPS */) {
@@ -214,7 +229,7 @@
          return;
      }
      if (!strcmp(host, C.sig_host) && port == C.sig_port) {
-@@ -767,7 +788,7 @@
+@@ -767,7 +803,7 @@
  static int wg_tx(int tag, const uint8_t *pkt, size_t len)
  {
      int i = tag - 1;
@@ -223,7 +238,7 @@
          return -1;
      }
      return nbl_relay_send(C.peers[i].relay_id, pkt, len);
-@@ -776,7 +797,7 @@
+@@ -776,7 +812,7 @@
  static void relay_rx(const uint8_t src_id[NBL_RELAY_ID_LEN], const uint8_t *wg, size_t len)
  {
      for (int i = 0; i < MAX_PEERS; i++) {
@@ -232,7 +247,7 @@
              nbl_wg_rx(i + 1, wg, len);
              return;
          }
-@@ -786,9 +807,7 @@
+@@ -786,9 +822,7 @@
  static void peer_remove(peer_t *p)
  {
      ESP_LOGI(TAG, "Peer %.8s removed", p->key);
@@ -243,7 +258,7 @@
      memset(p, 0, sizeof(*p));
  }
 
-@@ -815,58 +834,36 @@
+@@ -815,58 +849,37 @@
      memcpy(p->pub, pub, 32);
      p->ip4 = np->ip4;
      p->wg_slot = -1;
@@ -289,7 +304,9 @@
  {
      uint32_t ip;
      int pfx;
-     if (!nbl_nm_parse_ip4(address, &ip, &pfx) || pfx < 1) {
+-    if (!nbl_nm_parse_ip4(address, &ip, &pfx) || pfx < 1) {
++    if (!nbl_nm_parse_ip4(address, &ip, &pfx) || pfx < 10 ||
++        ((const uint8_t *)&ip)[0] != 100 || (((const uint8_t *)&ip)[1] & 0xc0) != 0x40) {
 +        C.restart = true;
          ESP_LOGW(TAG, "Cannot parse address '%s'", address);
          return;
@@ -310,7 +327,7 @@
      C.my_ip = ip;
      C.my_prefix = (uint8_t)pfx;
      C.ip_set = true;
-@@ -897,6 +894,15 @@
+@@ -897,6 +910,17 @@
 
  static void apply_map(const nbl_netmap_t *nm)
  {
@@ -322,11 +339,13 @@
 +    C.st.map_peers = nm->peers_total;
 +    C.st.map_rules = nm->fw_total;
 +    C.st.map_blocked = nm->peers_total > MAX_PEERS || nm->peers_unusable ||
-+                       nm->fw_truncated || nm->fw_malformed || nm->deny_lost;
++                       nm->fw_truncated || nm->fw_malformed || nm->deny_lost ||
++                       !nm->n_rules || !nm->n_peers || nm->peers_total != nm->n_peers ||
++                       (!C.synced && !nm->has_peer_config);
      /* the address first, as the official client does: it may change without a new serial */
      if (nm->has_peer_config) {
          apply_peerconfig(nm->address, nm->mtu);
-@@ -927,8 +933,8 @@
+@@ -927,8 +951,8 @@
          }
          if (!np) {
              peer_remove(p);
@@ -337,16 +356,33 @@
          }
      }
      for (int j = 0; j < nm->n_peers; j++) {
-@@ -949,7 +955,7 @@
+@@ -948,8 +972,23 @@
+         n += C.peers[i].used;
      }
      C.st.peers = n;
-
+-
 -    acl_apply(nm->rules, nm->n_rules);
++    if (n != nm->n_peers) C.st.map_blocked = true;
++    uint32_t mask = nbl_nm_mask4(C.my_prefix);
++    for (int i = 0; i < MAX_PEERS; ++i) {
++        uint32_t ip = C.peers[i].used ? C.peers[i].ip4 : 0;
++        if (C.peers[i].used && (!ip || ip == C.my_ip || ((ip ^ C.my_ip) & mask))) C.st.map_blocked = true;
++        for (int j = 0; ip && j < i; ++j)
++            if (C.peers[j].used && C.peers[j].ip4 == ip) C.st.map_blocked = true;
++        atomic_store(&mapped_ips[i], ip);
++    }
++    atomic_store(&wake_tags, 0);
++
++    if (C.st.map_blocked) {
++        ESP_LOGW(TAG, "Overlay blocked: %s", nm->peers_total > MAX_PEERS || nm->fw_truncated ?
++                 "map exceeds capacity" : nm->fw_malformed || nm->deny_lost ? "invalid firewall rule" :
++                 !nm->n_rules ? "no usable firewall rules" : "missing or invalid peer configuration");
++    }
 +    acl_apply(nm->rules, C.st.map_blocked ? 0 : nm->n_rules);
      ESP_LOGI(TAG, "Network map (serial %lu): %d peer(s), %d ACL entr%s from %d firewall rule(s): %d not "
                    "applicable, %d malformed",
               (unsigned long)nm->serial, n, nm->n_rules, nm->n_rules == 1 ? "y" : "ies", nm->fw_total, nm->fw_skipped,
-@@ -982,6 +988,7 @@
+@@ -982,6 +1021,7 @@
      nm->max_rules = CONFIG_NBL_MAX_RULES;
      nm->own_key = C.pub_b64;
      if (nbl_netmap_decode(pt, len, nm) < 0) {
@@ -354,7 +390,15 @@
          ESP_LOGW(TAG, "Cannot decode SyncResponse: %s", nm->error ? nm->error : "?");
          goto done;
      }
-@@ -1016,6 +1023,7 @@
+@@ -1003,6 +1043,7 @@
+         apply_map(nm);
+     }
+ done:
++    if (C.restart) set_state(NBL_RETRY_WAIT);
+     free(rules);
+     free(peers);
+     free(nm);
+@@ -1016,6 +1057,7 @@
       * message and freed right after the callback (nbl_grpc_rx_feed). No second 48 KB copy. */
      const uint8_t *pt = mgmt_open((uint8_t *)msg, len, &pl);
      if (!pt) {
@@ -362,16 +406,21 @@
          ESP_LOGW(TAG, "Cannot decrypt sync message");
          return;
      }
-@@ -1075,17 +1083,22 @@
+@@ -1075,17 +1117,27 @@
          nbl_relay_get_instance(inst, sizeof(inst));
      }
      int up = 0;
++    unsigned wake = atomic_exchange(&wake_tags, 0);
 +    C.st.idle_peers = 0;
      for (int i = 0; i < MAX_PEERS; i++) {
          peer_t *p = &C.peers[i];
          if (!p->used) {
              continue;
          }
++        if (p->wg_slot < 0 && (wake & (1u << i)) && C.synced && !C.st.map_blocked &&
++            !C.restart && !C.acl_pending && peer_wake(p)) {
++            p->offers = 0;
++        }
 +        if (p->wg_slot < 0) {
 +            C.st.idle_peers++;
 +            continue;
@@ -382,11 +431,11 @@
              continue;
          }
 -        if (relay && C.sig_state == SIG_UP && (p->offers == 0 || now - p->last_offer_us > OFFER_EVERY_US)) {
-+        if (!p->lazy && relay && C.sig_state == SIG_UP && (p->offers == 0 || now - p->last_offer_us > OFFER_EVERY_US)) {
++        if ((!p->lazy || !p->remote_known) && relay && C.sig_state == SIG_UP && (p->offers == 0 || now - p->last_offer_us > OFFER_EVERY_US)) {
              ESP_LOGI(TAG, "OFFER to %.8s", p->key);
              sig_send_body(p, signalexchange_Body_Type_OFFER);
              p->last_offer_us = now;
-@@ -1104,6 +1117,7 @@
+@@ -1104,6 +1156,7 @@
          C.st.acl_rules = C.acl_pending_n;
          free(C.acl_pending);
          C.acl_pending = NULL;
@@ -394,16 +443,26 @@
      }
 
      nbl_relay_stats_t rs;
-@@ -1142,6 +1156,8 @@
+@@ -1142,6 +1195,9 @@
 
  static void session_end(void)
  {
 +    extern void jetkvm_netbird_admit(bool ready, uint32_t ip);
 +    jetkvm_netbird_admit(false, C.my_ip);
++    if (nbl_acl_set(NULL, 0) != ESP_OK) C.restart = true;
      sig_drop(); /* before the management connection: it may be shared */
      C.sig_state = SIG_IDLE;
      C.sync_s = NULL;
-@@ -1165,7 +1181,7 @@
+@@ -1158,6 +1214,8 @@
+ static bool session(void)
+ {
+     C.synced = false;
++    free(C.acl_pending);
++    C.acl_pending = NULL;
+     C.restart = false;
+     C.have_serial = false;
+     C.sig_state = SIG_IDLE;
+@@ -1165,7 +1223,7 @@
      set_state(NBL_CONNECTING);
      C.mgmt = nbl_h2_open(C.mgmt_host, C.mgmt_port, 15000);
      if (!C.mgmt) {
@@ -498,30 +557,178 @@
  #include "nbl_wg.h"
 
  #include <stdatomic.h>
-@@ -119,7 +120,8 @@
-     if (atomic_load_explicit(&s_enforce, memory_order_relaxed)) {
-         uint8_t h[NBL_ACL_HDR_MAX];
-         u16_t len = pbuf_copy_partial(p, h, sizeof(h), 0);
--        if (!nbl_acl_check(&s_acl, s_rules, s_nrules, h, len, now_s())) {
-+        extern bool jetkvm_netbird_packet(const uint8_t *, size_t);
-+        if (!jetkvm_netbird_packet(h, len) || !nbl_acl_check(&s_acl, s_rules, s_nrules, h, len, now_s())) {
-             count(&s_acl_drop);
-             pbuf_free(p);
-             return ERR_OK;
-@@ -134,7 +136,14 @@
+@@ -14,6 +15,7 @@
+ #include "lwip/pbuf.h"
+ #include "lwip/tcpip.h"
+ #include "nbl_acl.h"
++#include "lwip/udp.h"
+ #include "nbl_crypto.h"
+ #include "wireguard-platform.h"
+ #include "wireguard.h"
+@@ -113,29 +115,89 @@
+
+ /* ---------------- Firewall (lwIP context) ---------------- */
+
+-/* netif->input: every decrypted packet passes the inbound filter before ip_input() */
++static nbl_flows_t flows;
++extern bool jetkvm_netbird_packet(void);
++extern bool nbl_mapped_peer(uint32_t ip, bool wake);
++
++/* Keep at most one first datagram per peer while Signal wakes it. */
++static struct {
++    ip4_addr_t dst;
++    struct pbuf *packet;
++    uint32_t since;
++} pending[CONFIG_NBL_MAX_PEERS];
++
++static void clear_policy_state(void)
++{
++    memset(&flows, 0, sizeof(flows));
++    for (int i = 0; i < CONFIG_NBL_MAX_PEERS; ++i) {
++        if (pending[i].packet) pbuf_free(pending[i].packet);
++        pending[i].packet = NULL;
++    }
++}
++
++static bool local_udp_listener(uint16_t port)
++{
++    for (struct udp_pcb *u = udp_pcbs; u; u = u->next) {
++        if (u->local_port == port && IP_IS_V4(&u->local_ip) &&
++            ip4_addr_get_u32(ip_2_ip4(&u->local_ip)) == s_acl.local_ip) return true;
++    }
++    return false;
++}
++
++static bool permit(struct pbuf *p, bool out)
++{
++    uint8_t h[NBL_ACL_HDR_MAX];
++    if (!atomic_load(&s_enforce) || !jetkvm_netbird_packet() || p->tot_len < 20) return false;
++    u16_t len = pbuf_copy_partial(p, h, sizeof(h), 0);
++    if (len < 20) return false;
++    uint32_t peer;
++    memcpy(&peer, h + (out ? 16 : 12), sizeof(peer));
++    if (!nbl_mapped_peer(peer, false) ||
++        !nbl_flow_check(&flows, s_rules, s_nrules, s_acl.local_ip, h, len, p->tot_len, out, now_s(),
++                        out || h[9] != 17 || (len >= 28 && local_udp_listener((uint16_t)(h[22] * 256 + h[23])))))
++        return false;
++    return jetkvm_netbird_packet() && (!out || nbl_mapped_peer(peer, true));
++}
++
+ static err_t wg_input(struct pbuf *p, struct netif *n)
  {
-     uint8_t h[NBL_ACL_HDR_MAX];
-     u16_t len = pbuf_copy_partial(p, h, sizeof(h), 0);
+-    if (atomic_load_explicit(&s_enforce, memory_order_relaxed)) {
+-        uint8_t h[NBL_ACL_HDR_MAX];
+-        u16_t len = pbuf_copy_partial(p, h, sizeof(h), 0);
+-        if (!nbl_acl_check(&s_acl, s_rules, s_nrules, h, len, now_s())) {
+-            count(&s_acl_drop);
+-            pbuf_free(p);
+-            return ERR_OK;
+-        }
++    uint8_t h[4];
++    size_t size = nbl_ip_length(h, pbuf_copy_partial(p, h, sizeof(h), 0), p->tot_len);
++    if (size) pbuf_realloc(p, (u16_t)size); /* WireGuard rounds plaintext up to 16 bytes. */
++    if (!size || !permit(p, false)) {
++        count(&s_acl_drop);
++        pbuf_free(p);
++        return ERR_OK;
+     }
+     count(&s_acl_pass);
+     return ip_input(p, n);
+ }
+
+-/* netif->output: records connections opened by this device so that their replies pass wg_input() */
+ static err_t wg_output(struct netif *n, struct pbuf *p, const ip4_addr_t *ipaddr)
+ {
+-    uint8_t h[NBL_ACL_HDR_MAX];
+-    u16_t len = pbuf_copy_partial(p, h, sizeof(h), 0);
 -    nbl_acl_track(&s_acl, h, len, now_s());
-+    /* A reply must not create a conntrack exception to a later policy revocation. */
-+    if (len < 40 || h[0] != 0x45 || h[9] != 6 || (h[6] & 0x3f) || h[7]) return ERR_RTE;
-+    uint32_t dst;
-+    memcpy(&dst, h + 16, sizeof(dst));
-+    uint16_t port = (uint16_t)(h[20] << 8 | h[21]);
-+    extern bool jetkvm_netbird_reply(const uint8_t *, uint16_t);
-+    if (!jetkvm_netbird_reply(h + 16, port) ||
-+        !nbl_acl_match(s_rules, s_nrules, dst, 6, true, port)) return ERR_RTE;
-     return s_wg_output(n, p, ipaddr);
+-    return s_wg_output(n, p, ipaddr);
++    if (!permit(p, true)) {
++        count(&s_acl_drop);
++        return ERR_RTE;
++    }
++    ip4_addr_t dst;
++    if (pbuf_copy_partial(p, &dst.addr, 4, 16) != 4 || !ip4_addr_eq(&dst, ipaddr)) return ERR_RTE;
++
++    int slot = -1;
++    for (int i = 0; i < CONFIG_NBL_MAX_PEERS; ++i) {
++        if (pending[i].packet && now_s() - pending[i].since >= 12) {
++            pbuf_free(pending[i].packet);
++            pending[i].packet = NULL;
++        }
++        if (!pending[i].packet) slot = i;
++        else if (ip4_addr_eq(&pending[i].dst, &dst)) return ERR_WOULDBLOCK;
++    }
++    err_t rc = s_wg_output(n, p, ipaddr);
++    if ((rc != ERR_CONN && rc != ERR_RTE) || p->tot_len > n->mtu) return rc;
++    if (slot < 0) return ERR_MEM;
++    pending[slot].packet = pbuf_clone(PBUF_RAW, PBUF_RAM, p);
++    pending[slot].dst = dst;
++    pending[slot].since = now_s();
++    return pending[slot].packet ? ERR_OK : ERR_MEM;
+ }
+
+ struct acl_set_arg {
+@@ -146,6 +208,13 @@
+ static void acl_set_cb(void *a)
+ {
+     struct acl_set_arg *x = a;
++    nbl_flow_prune(&flows, x->rules, x->n);
++    if (!x->n || x->n != s_nrules || memcmp(x->rules, s_rules, x->n * sizeof(*s_rules))) {
++        for (int i = 0; i < CONFIG_NBL_MAX_PEERS; ++i) {
++            if (pending[i].packet) pbuf_free(pending[i].packet);
++            pending[i].packet = NULL;
++        }
++    }
+     free(s_rules);
+     s_rules = x->rules;
+     s_nrules = x->n;
+@@ -204,6 +273,7 @@
+         s_netif_ready = true;
+     }
+     if (x->ip != s_acl.local_ip) {
++        clear_policy_state();
+         nbl_acl_init(&s_acl, x->ip); /* tracked connections belong to the old address */
+     }
+     ip_addr_copy_from_ip4(s_netif.ip_addr, ip);
+@@ -308,6 +378,24 @@
+     err_t err;
+ };
+
++static void forget_cb(void *arg)
++{
++    uint32_t ip = *(uint32_t *)arg;
++    for (int i = 0; i < CONFIG_NBL_CT_ENTRIES; ++i)
++        if (flows.entries[i].peer == ip) flows.entries[i].proto = 0;
++    for (int i = 0; i < CONFIG_NBL_MAX_PEERS; ++i) {
++        if (pending[i].packet && pending[i].dst.addr == ip) {
++            pbuf_free(pending[i].packet);
++            pending[i].packet = NULL;
++        }
++    }
++}
++
++esp_err_t nbl_wg_forget(uint32_t ip)
++{
++    return tcpip_callback_wait(forget_cb, &ip) == ERR_OK ? ESP_OK : ESP_FAIL;
++}
++
+ static void rm_peer_cb(void *a)
+ {
+     struct slot_arg *x = a;
+@@ -323,6 +411,14 @@
+ static void up_cb(void *a)
+ {
+     struct slot_arg *x = a;
++    for (int i = 0; i < CONFIG_NBL_MAX_PEERS; ++i) {
++        struct pbuf *p = pending[i].packet;
++        if (!p) continue;
++        if (now_s() - pending[i].since < 12 && permit(p, true) &&
++            s_wg_output(&s_netif, p, &pending[i].dst) != ERR_OK) continue;
++        pbuf_free(p);
++        pending[i].packet = NULL;
++    }
+     x->err = s_netif_ready ? wireguardif_peer_is_up(&s_netif, (u8_t)x->slot, NULL, NULL) : ERR_IF;
  }
 
 --- a/components/netbird_lite/CMakeLists.txt
@@ -827,13 +1034,50 @@
  static bool rule_ports(const management_FirewallRule *fr, const rule_ctx_t *rc, uint16_t *p0, uint16_t *p1)
  {
      if (fr->has_PortInfo) {
-@@ -463,6 +464,9 @@
+@@ -287,6 +288,7 @@
+             }
+         }
+     }
++    if (fr->has_PortInfo && !fr->PortInfo.which_portSelection && !rc->port[0]) return false;
+     if (rc->port_arg.bad) {
+         return false;
+     }
+@@ -311,13 +313,8 @@
+     case management_RuleAction_RA_DROP: drop = true; break;
+     default: reject_rule(nm, true); return; /* unknown action: may have been a deny */
+     }
+-    /* Only inbound rules are enforced. Replies to connections the device opened pass the
+-     * connection tracking of nbl_acl, so outbound rules are not needed. */
+-    if (fr->Direction == management_RuleDirection_RD_OUT) {
+-        nm->fw_skipped++;
+-        return;
+-    }
+-    if (fr->Direction != management_RuleDirection_RD_IN) {
++    if (fr->Direction != management_RuleDirection_RD_IN &&
++        fr->Direction != management_RuleDirection_RD_OUT) {
+         reject_rule(nm, drop);
+         return;
+     }
+@@ -337,6 +334,7 @@
+     default: reject_rule(nm, drop); return;
+     }
+     nbl_acl_rule_t r = {0};
++    r.outbound = fr->Direction == management_RuleDirection_RD_OUT;
+     r.proto = proto;
+     r.action = drop ? NBL_ACL_DROP : NBL_ACL_ACCEPT;
+     if (!rule_ports(fr, rc, &r.p0, &r.p1) || ((r.p0 || r.p1) && proto != 0 && proto != 6 && proto != 17)) {
+@@ -463,6 +461,14 @@
          nm->serial = r.NetworkMap.Serial;
          nm->has_peer_config = r.NetworkMap.has_peerConfig;
          nm->mtu = r.NetworkMap.peerConfig.mtu;
 +        nm->lazy_enabled = r.NetworkMap.peerConfig.LazyConnectionEnabled;
 +        int64_t port = r.NetworkMap.DNSConfig.ForwarderPort;
 +        nm->forwarder_port = port > 0 && port <= 65535 ? (int)port : 0;
++    }
++    if (r.has_NetworkMap && ((r.NetworkMap.firewallRulesIsEmpty && nm->fw_total) ||
++                              (r.NetworkMap.remotePeersIsEmpty && nm->peers_total))) {
++        nm->fw_malformed++;
++        nm->deny_lost = true;
      }
      if (nm->deny_lost) {
          nm->n_rules = 0;
@@ -861,3 +1105,170 @@
      int n_peers;            /* entries in peers[] */
      int peers_total;        /* remote peers in the map, without our own key */
      int peers_unusable;     /* of those: unreadable, or without a 44-character key or IPv4 /32 */
+--- a/components/netbird_lite/src/nbl_acl.c
++++ b/components/netbird_lite/src/nbl_acl.c
+@@ -98,7 +98,7 @@
+     }
+     bool accept = false;
+     for (size_t i = 0; i < n; i++) {
+-        if (rule_hit(&rules[i], src, proto, has_port, dport)) {
++        if (!rules[i].outbound && rule_hit(&rules[i], src, proto, has_port, dport)) {
+             if (rules[i].action != NBL_ACL_ACCEPT) {
+                 return false; /* DROP wins regardless of rule order */
+             }
+@@ -262,3 +262,93 @@
+     }
+     return pass;
+ }
++
++
++static bool grant(const nbl_acl_rule_t *rules, size_t count, uint32_t peer,
++                  uint8_t proto, uint16_t port, bool outbound)
++{
++    bool accept = false;
++    for (size_t i = 0; i < count; ++i) {
++        const nbl_acl_rule_t *r = rules + i;
++        if (r->outbound != outbound || !rule_hit(r, peer, proto, proto != P_ICMP, port)) continue;
++        if (r->action != NBL_ACL_ACCEPT) return false;
++        accept = true;
++    }
++    return accept;
++}
++
++size_t nbl_ip_length(const uint8_t *header, size_t available, size_t total)
++{
++    if (available < 4 || header[0] != 0x45) return 0;
++    size_t size = header[2] * 256u + header[3];
++    return size >= 20 && size <= total && total - size < 16 ? size : 0;
++}
++
++void nbl_flow_prune(nbl_flows_t *flows, const nbl_acl_rule_t *rules, size_t count)
++{
++    for (size_t i = 0; i < CONFIG_NBL_CT_ENTRIES; ++i) {
++        nbl_flow_t *f = &flows->entries[i];
++        if (f->proto && !grant(rules, count, f->peer, f->proto,
++                               f->outbound ? f->remote_port : f->local_port, f->outbound))
++            f->proto = 0;
++    }
++}
++
++bool nbl_flow_check(nbl_flows_t *flows, const nbl_acl_rule_t *rules, size_t count,
++                    uint32_t local, const uint8_t *h, size_t len, size_t total,
++                    bool out, uint32_t now, bool listener)
++{
++    pkt_t p;
++    if (!local || !rules || !count || !parse(h, len, &p) || !p.l4 || !p.first || p.more ||
++        h[0] != 0x45 || (h[6] & 0x80) || total != (size_t)(h[2] * 256 + h[3]) ||
++        total < len || (out ? p.src : p.dst) != local) return false;
++    uint32_t peer = out ? p.dst : p.src;
++    uint16_t lp = out ? p.sport : p.dport, rp = out ? p.dport : p.sport;
++    bool tcp = p.proto == P_TCP, echo = p.proto == P_ICMP;
++    bool syn = tcp && (p.tcp_flags & TCP_SYN);
++    bool ack = tcp && (p.tcp_flags & TCP_ACK);
++    if (!peer || peer == local || (!echo && (!lp || !rp))) return false;
++    if (tcp && ((h[32] >> 4) < 5 || 20u + (h[32] >> 4) * 4u > total ||
++                (syn && (p.tcp_flags & (TCP_RST | TCP_FIN))))) return false;
++    if (p.proto == P_UDP && (size_t)(h[24] * 256 + h[25]) != total - 20) return false;
++    if (echo && (h[21] || (p.icmp_type != ICMP_ECHO && p.icmp_type != ICMP_ECHO_REPLY))) return false;
++
++    nbl_flow_t *slot = NULL;
++    for (size_t i = 0; i < CONFIG_NBL_CT_ENTRIES; ++i) {
++        nbl_flow_t *f = &flows->entries[i];
++        uint32_t ttl = f->proto == P_TCP ? (f->closed == 3 ? TO_TCP_CLOSED : f->phase < 2 ? 30u : TO_TCP) :
++                       f->proto == P_UDP ? TO_UDP : TO_ICMP;
++        if (!f->proto || now - f->seen >= ttl) {
++            f->proto = 0;
++            if (!slot) slot = f;
++            continue;
++        }
++        if (f->proto != p.proto || f->peer != peer || f->local_port != lp || f->remote_port != rp) continue;
++        bool reply = out != f->outbound;
++        if ((syn && reply != ack) || (echo && reply != (p.icmp_type == ICMP_ECHO_REPLY))) return false;
++        if (!grant(rules, count, peer, p.proto, f->outbound ? rp : lp, f->outbound)) {
++            f->proto = 0;
++            return false;
++        }
++        if (tcp && !syn && !ack && !(p.tcp_flags & TCP_RST)) return false;
++        if (syn && !ack) {
++            f->closed = 0;
++            f->phase = 0;
++        } else if (syn && ack && !f->phase) {
++            f->phase = 1;
++        } else if (tcp && ack && !reply && f->phase == 1) {
++            f->phase = 2;
++        } else if (tcp && !syn && !f->phase && !(p.tcp_flags & TCP_RST)) {
++            return false;
++        }
++        f->seen = now;
++        if (p.tcp_flags & TCP_FIN) f->closed |= out ? 1 : 2;
++        if ((p.tcp_flags & TCP_RST) || (echo && reply)) f->proto = 0;
++        return true;
++    }
++    if (!listener || !slot || (tcp && (!syn || ack)) || (echo && p.icmp_type != ICMP_ECHO) ||
++        !grant(rules, count, peer, p.proto, p.dport, out)) return false;
++    *slot = (nbl_flow_t){.peer = peer, .seen = now, .local_port = lp, .remote_port = rp,
++                         .proto = p.proto, .outbound = out};
++    return true;
++}
+--- a/components/netbird_lite/src/nbl_acl.h
++++ b/components/netbird_lite/src/nbl_acl.h
+@@ -29,6 +29,7 @@
+     uint16_t p1;
+     uint8_t action; /* NBL_ACL_ACCEPT (0, the zero-initialised default) or NBL_ACL_DROP;
+                        any other value counts as DROP */
++    bool outbound; /* src/mask identify the remote endpoint in either direction */
+ } nbl_acl_rule_t;
+
+ /** true = the packet may pass: no DROP rule matches and at least one ACCEPT rule matches.
+@@ -82,6 +83,24 @@
+ bool nbl_acl_check(nbl_acl_state_t *st, const nbl_acl_rule_t *rules, size_t n,
+                    const uint8_t *pkt, size_t len, uint32_t now);
+
++typedef struct {
++    uint32_t peer, seen;
++    uint16_t local_port, remote_port;
++    uint8_t proto, closed, phase;
++    bool outbound;
++} nbl_flow_t;
++
++typedef struct {
++    nbl_flow_t entries[CONFIG_NBL_CT_ENTRIES];
++} nbl_flows_t;
++
++/* Called under the lwIP core lock. Revoke before admitting the next map. */
++void nbl_flow_prune(nbl_flows_t *flows, const nbl_acl_rule_t *rules, size_t count);
++size_t nbl_ip_length(const uint8_t *header, size_t available, size_t total);
++bool nbl_flow_check(nbl_flows_t *flows, const nbl_acl_rule_t *rules, size_t count,
++                    uint32_t local, const uint8_t *header, size_t len, size_t total,
++                    bool outbound, uint32_t now, bool listener);
++
+ #ifdef __cplusplus
+ }
+ #endif
+--- a/tests/host/test_rules.c
++++ b/tests/host/test_rules.c
+@@ -225,10 +225,10 @@
+     /* DROP is converted with its action */
+     CHECK(one_rule(&(fw_t){.peer_ip = "100.64.0.5", .action = DROP, .proto = UDP, .port = "53"}) == 1);
+     CHECK(rule_is(0, "100.64.0.5", 32, 17, 53, 53, NBL_ACL_DROP) && !g_nm.deny_lost);
+-    /* outbound rules are not needed (connection tracking): skipped */
+-    CHECK(one_rule(&(fw_t){.peer_ip = "100.64.0.5", .dir = OUT, .proto = ALL}) == 0);
+-    CHECK(g_nm.fw_skipped == 1 && g_nm.fw_malformed == 0);
+-    CHECK(one_rule(&(fw_t){.peer_ip = "100.64.0.5", .dir = OUT, .action = DROP, .proto = ALL}) == 0 && !g_nm.deny_lost);
++    CHECK(one_rule(&(fw_t){.peer_ip = "100.64.0.5", .dir = OUT, .proto = ALL}) == 1);
++    CHECK(g_nm.fw_skipped == 0 && g_nm.fw_malformed == 0 && g_nm.rules[0].outbound);
++    CHECK(one_rule(&(fw_t){.peer_ip = "100.64.0.5", .dir = OUT, .action = DROP, .proto = ALL}) == 1);
++    CHECK(g_nm.rules[0].outbound && g_nm.rules[0].action == NBL_ACL_DROP);
+     /* 0.0.0.0 = every peer; CIDR sources */
+     CHECK(one_rule(&(fw_t){.peer_ip = "0.0.0.0", .proto = ICMP}) == 1 && rule_is(0, "0.0.0.0", 0, 1, 0, 0, 0));
+     CHECK(one_rule(&(fw_t){.peer_ip = "10.1.0.0/16", .proto = ALL}) == 1 && rule_is(0, "10.1.0.0", 16, 0, 0, 0, 0));
+--- a/components/netbird_lite/src/nbl_wg.h
++++ b/components/netbird_lite/src/nbl_wg.h
+@@ -27,6 +27,7 @@
+ int nbl_wg_add_peer(const char *pub_b64, uint32_t allowed_ip4, uint8_t prefix, int tag);
+ /** ESP_OK = the slot is free now. */
+ esp_err_t nbl_wg_remove_peer(int slot);
++esp_err_t nbl_wg_forget(uint32_t ip);
+ /** Starts handshakes with the peer. ESP_OK = requested; otherwise retry later. */
+ esp_err_t nbl_wg_connect(int slot);
+ bool nbl_wg_peer_up(int slot);

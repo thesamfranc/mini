@@ -1,7 +1,6 @@
 """Local USB Serial/JTAG provisioning. Requires pyserial."""
 import argparse
 import getpass
-import ipaddress
 import re
 import sys
 import time
@@ -15,7 +14,6 @@ def payload(args):
     if not sys.stdin.isatty():
         raise SystemExit("An interactive terminal is required")
     url = input("HTTPS management origin: ")
-    peer = ipaddress.IPv4Address(input("Allowed NetBird client IPv4: "))
     if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]+)?", url) or len(url) >= 128:
         raise SystemExit("Invalid management origin")
     host, _, port = url[8:].partition(":")
@@ -27,7 +25,7 @@ def payload(args):
     key = getpass.getpass("One-use setup key: ")
     if not re.fullmatch(r"[a-zA-Z0-9-]{16,63}", key):
         raise SystemExit("Invalid key format")
-    return f"NB1 join {url} {peer} {key}\n".encode()
+    return f"NB1 join {url} {key}\n".encode()
 
 
 def main():
