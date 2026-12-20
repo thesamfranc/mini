@@ -1,6 +1,8 @@
 import clsx from "clsx";
 import { GenIcon } from "react-icons/lib";
 
+import mark from "@assets/logo-blue.svg";
+
 export const GitHubIcon = ({ className }: { className?: string }) => (
   <svg
     viewBox="0 0 24 24"
@@ -16,7 +18,7 @@ export const GitHubIcon = ({ className }: { className?: string }) => (
 );
 
 export const JetKVMMarkIcon = ({ className }: { className?: string }) => (
-  <img src="/favicon.svg" alt="" className={clsx(className, "shrink-0")} />
+  <img src={mark} alt="" className={clsx(className, "shrink-0")} />
 );
 
 export const TailscaleIcon = ({ className }: { className?: string }) => (
