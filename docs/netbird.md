@@ -3,7 +3,11 @@
 Build a Wi-Fi image with `docker buildx build --build-arg BOARD=wifi --build-arg VERSION=0.0.1 --build-arg NETBIRD=ON --output type=local,dest=build-netbird .`
 or follow the [normal UI build](../README.md) and run
 `idf.py -B build-netbird -DJETKVM_BOARD_VARIANT=wifi -DJETKVM_NETBIRD=ON build`.
-Use a fresh build directory per profile. Read [signed updates](netbird-ota.md)
+Use separate build directories and ESP-IDF checkouts for each profile.
+CMake patches files under `IDF_PATH` in place, including the [certificate
+bundle fix](https://github.com/espressif/esp-idf/commit/0e03327f698a9e69217fde1a647f5b8d4f34fd94)
+for time checks on synthetic trust anchors. Docker isolates the SDK changes.
+Read [signed updates](netbird-ota.md)
 before choosing the first image. No device has been qualified by a host build.
 
 This profile replaces the stock tunnel clients and skips JetKVM Cloud
