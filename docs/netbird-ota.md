@@ -106,12 +106,13 @@ headers, GnuPG and Python 3. It tests the firmware signature verifier against
 existing fixtures and stages a synthetic image using a disposable test key.
 The synthetic image is unsuitable for flashing.
 
-On a recoverable Mini W, test rejection of a missing or wrong signature,
+In simulation or on a recoverable Mini W, test rejection of a missing or wrong signature,
 modified bytes, HTTP, wrong SKU, mismatched versions and owner downgrade.
 Verify the running slot survives a failed download. Test a valid signed
 update, a reset before app confirmation, and an explicit signed stock return.
 ESP-IDF rollback is configured. The application confirms a pending image
 after about ten seconds of userspace operation, independently of VPN health.
 Verify Wi-Fi, authenticated API access, relay recovery and loss of unauthorized
-access separately. Run the full hardware integration, end-to-end and
-combined-load suites before release.
+access separately. Apply [the fork verification rule](../AGENTS.md) to integration,
+end-to-end and load cases. Booting a prewritten slot tests startup and
+confirmation. Verify the download and write path separately when affected.

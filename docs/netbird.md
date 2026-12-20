@@ -108,11 +108,11 @@ source IPv4, unfragmented IPv4 TCP to the HTTP port and the library ACL.
 The HTTP dispatch hook limits overlay requests to the existing API handler.
 No new web provisioning route is added.
 
-## Acceptance on a recoverable device
+## Verification
 
-Run the [testing guide](testing.md) and the suites required by [AGENTS.md](../AGENTS.md),
-including full integration, e2e and `tools/combined_load/run.sh <bench> --list=full`.
-Use synthetic test accounts on an isolated bench. Compare the default build
+Apply [the fork verification rule](../AGENTS.md) to the scenarios below.
+Use synthetic accounts in an isolated simulation or on a recoverable
+[bench](testing.md) for gaps in the model. Compare the default build
 and the optional profile with capture, screenshot requests and relay reconnects
 under load. Record internal heap low water, task stack margins, socket usage,
 dropped packets, watchdogs and the OTA slot size. Check the following cases.
