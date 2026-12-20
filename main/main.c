@@ -823,6 +823,11 @@ static bool cloud_link(webrtc_transport_cloud_link_t *link)
 static void ota_reboot(const char *redirect_to, void *ctx)
 {
     (void)ctx;
+#ifdef JETKVM_NETBIRD
+    /* No browser to notify on idle installs. Avoid a five-second window
+     * for new input after the final activity check. */
+    if (redirect_to == NULL) esp_restart();
+#endif
     char event[192];
     int length = snprintf(
         event, sizeof(event),

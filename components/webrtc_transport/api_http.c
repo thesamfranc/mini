@@ -22,6 +22,9 @@
 #include "jetkvm_hid_input.h"
 #include "jetkvm_memory_policy.h"
 #include "webrtc_transport.h"
+#ifdef JETKVM_NETBIRD
+#include "jetkvm_ota.h"
+#endif
 
 #define API_QUEUE_LENGTH 3U
 /* The methods of the control protocol run on this stack as they run on the
@@ -777,6 +780,9 @@ static esp_err_t api_handler(httpd_req_t *req)
         return ESP_OK;
     }
 
+#ifdef JETKVM_NETBIRD
+    jetkvm_ota_note_api_activity();
+#endif
     api_job_t *job = jetkvm_memory_policy_control_alloc(sizeof(*job));
     if (!job) {
         error = make_error(503, -32603,

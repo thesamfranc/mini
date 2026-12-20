@@ -979,6 +979,9 @@ bool osvc_relay_service(osvc_session_t *session)
     }
     jetkvm_ota_config_t config = {0};
     (void)jetkvm_ota_get_config(&config);
+#ifdef JETKVM_NETBIRD
+    config.auto_update_enabled = false;
+#endif
     serve_requests(session);
     serve_chunks(session);
     lock();

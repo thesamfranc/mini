@@ -1,9 +1,9 @@
 # Signed Mini W updates
 
 The NetBird profile can install an app image over HTTPS into the inactive
-6 MiB slot. Each installation requires a manual request. CI produces unsigned
-test artifacts and never signs, serves or installs updates. The production
-signer belongs offline. No owner key is provisioned in the default build.
+6 MiB slot. The default build has no owner key or automatic owner feed.
+Build workers produce unsigned artifacts. Keep signing credentials outside
+the build environment and the download service.
 
 ## First installation
 
@@ -46,16 +46,43 @@ digest and board marker before creating a new directory. It never uploads.
 gpg --no-options --no-armor --digest-algo SHA256 \
   --local-user "${SIGNING_SUBKEY_FPR}!" --detach-sign jetkvm-mini.bin
 python3 tools/netbird_ota.py jetkvm-mini.bin "$ROOT_FPR" \
-  https://updates.example.org/mini-w "$NEW_OUTPUT_DIR"
+  https://updates.example.org "$NEW_OUTPUT_DIR"
 ```
 
 Review the staged public key and all files before hosting them at the given
 HTTPS base URL. Use a trusted certificate chain and serve static files with
 Content-Length and no redirects. Return the JSON file `releases` for the
 `/releases` request including its query string. The request contains the
-device ID. Disable query logging. The owner endpoint must also serve
+device ID on older versions. Disable query logging. The built-in owner
+origin uses a shared `mini-w` placeholder starting in 0.1.3. The owner endpoint must also serve
 `keyserver/<UPPERCASE_PRIMARY_FINGERPRINT>` and the versioned app and
 signature files. Do not put credentials in any URL.
+
+## Automatic owner channel
+
+Pass `--build-arg OTA_OWNER_URL=https://updates.example.org` together with
+the owner fingerprint on every channel build. With IDF set
+`-DJETKVM_OTA_OWNER_URL=https://updates.example.org`. Use a dedicated HTTPS
+hostname without a port, path or trailing slash. The feed serves the exact
+paths emitted by the staging tool. Publish the release metadata last.
+Only place stable numeric versions approved for unattended installation here.
+
+Install the first channel build manually as below. On reboot check
+`getUpdateApiUrl` and `getAutoUpdateState`. The firmware switch defaults to
+enabled for a configured channel and persists the user's choice. A pinned
+manual update from an enabled build opts out. To resume, call
+`setAutoUpdateState` with `{"enabled":true}`. OS Services automatic installs
+stay disabled. A temporary manual feed override suspends automatic checks
+until the built-in origin is restored on reboot.
+
+After three minutes and then hourly the device checks when its clock is
+synchronized, no WebRTC session is open and authenticated API activity has
+been quiet for five minutes. The task rechecks activity before writing each
+block and selecting the boot slot. New activity can delay reboot after slot
+selection. Automatic installation never requests a settings reset. Before
+boot selection the installer records the verified version in the owner OTA
+namespace. After a rollback or interrupted slot selection it requires a
+higher version for another automatic attempt. Manual recovery remains available.
 
 ## Install and recover
 
@@ -74,7 +101,7 @@ Stop on error or timeout and inspect device state before any retry.
 
 | Method | Params |
 | --- | --- |
-| `setUpdateApiUrl` | `{"url":"https://updates.example.org/mini-w"}` |
+| `setUpdateApiUrl` | `{"url":"https://updates.example.org"}` |
 | `checkUpdateComponents` | `{"params":{"components":{"system":"0.1.1"}}}` |
 | `tryUpdateComponents` | `{"params":{"components":{"system":"0.1.1"}}}` |
 

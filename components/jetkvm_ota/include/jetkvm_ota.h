@@ -101,7 +101,7 @@ typedef struct {
 #define JETKVM_OTA_DEFAULT_API_URL "https://api.jetkvm.com"
 
 typedef struct {
-    char update_api_url[JETKVM_OTA_API_URL_CAPACITY]; /**< empty until selected on owner builds */
+    char update_api_url[JETKVM_OTA_API_URL_CAPACITY]; /**< optional pinned origin on owner builds */
     bool auto_update_enabled;
     bool include_prerelease;
 } jetkvm_ota_config_t;
@@ -197,6 +197,9 @@ void jetkvm_ota_side_download_end(void);
 
 /** Whether a browser session is open, as auto-update sees it. */
 bool jetkvm_ota_session_active(void);
+#ifdef JETKVM_NETBIRD
+void jetkvm_ota_note_api_activity(void);
+#endif
 void jetkvm_ota_snapshot_state(jetkvm_ota_state_t *state);
 
 /**
