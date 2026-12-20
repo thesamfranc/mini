@@ -19,6 +19,15 @@ cc -std=c11 -Wall -Wextra -Werror -DCONFIG_NBL_CT_ENTRIES=64 -I"$lib/src" \
     tools/netbird/test_flows.c "$lib/src/nbl_acl.c" -o "$tmp/flows"
 "$tmp/flows"
 sed -n '
+    /^static nbl_flows_t flows, candidate;/,/^} pending/p
+    /^static bool permit(/,/^}/p
+    /^static err_t wg_output(/,/^}/p
+    /^static void up_cb(/,/^}/p
+' "$lib/src/nbl_wg.c" > "$tmp/send.inc"
+cc -std=c11 -Wall -Wextra -Werror -I"$tmp" -I"$lib/src" -DCONFIG_NBL_CT_ENTRIES=64 \
+    tools/netbird/test_send.c "$lib/src/nbl_acl.c" -o "$tmp/send"
+"$tmp/send"
+sed -n '
     /^static void set_state(/,/^}/p
     /^static peer_t \*peer_by_key(/,/^}/p
     /^static atomic_uint active_tags;/,/^}/p

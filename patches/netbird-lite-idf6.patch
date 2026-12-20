@@ -565,12 +565,14 @@
  #include "nbl_crypto.h"
  #include "wireguard-platform.h"
  #include "wireguard.h"
-@@ -113,29 +115,89 @@
+@@ -113,29 +115,93 @@
 
  /* ---------------- Firewall (lwIP context) ---------------- */
 
 -/* netif->input: every decrypted packet passes the inbound filter before ip_input() */
-+static nbl_flows_t flows;
++/* Serialized on the TCP/IP thread. Never grant a reply path for a queued
++ * packet or a failed write. Keep the candidate off the lwIP task stack. */
++static nbl_flows_t flows, candidate;
 +extern bool jetkvm_netbird_packet(void);
 +extern bool nbl_mapped_peer(uint32_t ip, bool wake);
 +
@@ -607,8 +609,9 @@
 +    if (len < 20) return false;
 +    uint32_t peer;
 +    memcpy(&peer, h + (out ? 16 : 12), sizeof(peer));
++    if (out) candidate = flows;
 +    if (!nbl_mapped_peer(peer, false) ||
-+        !nbl_flow_check(&flows, s_rules, s_nrules, s_acl.local_ip, h, len, p->tot_len, out, now_s(),
++        !nbl_flow_check(out ? &candidate : &flows, s_rules, s_nrules, s_acl.local_ip, h, len, p->tot_len, out, now_s(),
 +                        out || h[9] != 17 || (len >= 28 && local_udp_listener((uint16_t)(h[22] * 256 + h[23])))))
 +        return false;
 +    return jetkvm_netbird_packet() && (!out || nbl_mapped_peer(peer, true));
@@ -643,10 +646,6 @@
 -    u16_t len = pbuf_copy_partial(p, h, sizeof(h), 0);
 -    nbl_acl_track(&s_acl, h, len, now_s());
 -    return s_wg_output(n, p, ipaddr);
-+    if (!permit(p, true)) {
-+        count(&s_acl_drop);
-+        return ERR_RTE;
-+    }
 +    ip4_addr_t dst;
 +    if (pbuf_copy_partial(p, &dst.addr, 4, 16) != 4 || !ip4_addr_eq(&dst, ipaddr)) return ERR_RTE;
 +
@@ -659,7 +658,12 @@
 +        if (!pending[i].packet) slot = i;
 +        else if (ip4_addr_eq(&pending[i].dst, &dst)) return ERR_WOULDBLOCK;
 +    }
++    if (!permit(p, true)) {
++        count(&s_acl_drop);
++        return ERR_RTE;
++    }
 +    err_t rc = s_wg_output(n, p, ipaddr);
++    if (rc == ERR_OK) flows = candidate;
 +    if ((rc != ERR_CONN && rc != ERR_RTE) || p->tot_len > n->mtu) return rc;
 +    if (slot < 0) return ERR_MEM;
 +    pending[slot].packet = pbuf_clone(PBUF_RAW, PBUF_RAM, p);
@@ -669,7 +673,7 @@
  }
 
  struct acl_set_arg {
-@@ -146,6 +208,13 @@
+@@ -146,6 +212,13 @@
  static void acl_set_cb(void *a)
  {
      struct acl_set_arg *x = a;
@@ -683,7 +687,7 @@
      free(s_rules);
      s_rules = x->rules;
      s_nrules = x->n;
-@@ -204,6 +273,7 @@
+@@ -204,6 +277,7 @@
          s_netif_ready = true;
      }
      if (x->ip != s_acl.local_ip) {
@@ -691,7 +695,7 @@
          nbl_acl_init(&s_acl, x->ip); /* tracked connections belong to the old address */
      }
      ip_addr_copy_from_ip4(s_netif.ip_addr, ip);
-@@ -308,6 +378,24 @@
+@@ -308,6 +382,24 @@
      err_t err;
  };
 
@@ -716,15 +720,17 @@
  static void rm_peer_cb(void *a)
  {
      struct slot_arg *x = a;
-@@ -323,6 +411,14 @@
+@@ -323,6 +415,16 @@
  static void up_cb(void *a)
  {
      struct slot_arg *x = a;
 +    for (int i = 0; i < CONFIG_NBL_MAX_PEERS; ++i) {
 +        struct pbuf *p = pending[i].packet;
 +        if (!p) continue;
-+        if (now_s() - pending[i].since < 12 && permit(p, true) &&
-+            s_wg_output(&s_netif, p, &pending[i].dst) != ERR_OK) continue;
++        if (now_s() - pending[i].since < 12 && permit(p, true)) {
++            if (s_wg_output(&s_netif, p, &pending[i].dst) != ERR_OK) continue;
++            flows = candidate;
++        }
 +        pbuf_free(p);
 +        pending[i].packet = NULL;
 +    }
