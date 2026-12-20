@@ -21,6 +21,9 @@
 #include "fixtures/root.h"
 #include "host_hash.h"
 #include "jetkvm_ota_signature.h"
+#if JETKVM_NETBIRD
+#include "../jetkvm_ota_owner.h"
+#endif
 
 typedef struct {
     uint8_t *data;
@@ -81,6 +84,25 @@ static const char *read_keys(const char *name, const char *root_hex, uint32_t no
 
 static void test_bypass_rule(void)
 {
+#if JETKVM_NETBIRD
+    for (unsigned flags = 0; flags < 4; ++flags) {
+        assert(!jetkvm_ota_signature_bypass("1.0.0", flags & 1, flags & 2));
+        assert(!jetkvm_ota_signature_bypass("1.0.0-dev.1", flags & 1, flags & 2));
+    }
+    const char *stock = "https://api.jetkvm.com";
+    const char *owner = "https://owner.example";
+    assert(owner_feed_allowed(stock, stock, ""));
+    assert(!owner_feed_allowed(owner, stock, ""));
+    assert(owner_feed_allowed(owner, stock, FIXTURE_ROOT_FINGERPRINT));
+    assert(!owner_feed_allowed("http://owner.example", stock, FIXTURE_ROOT_FINGERPRINT));
+    assert(!owner_feed_allowed("https://owner.example/%s", stock, FIXTURE_ROOT_FINGERPRINT));
+    assert(owner_version_allowed("1.0.0", "1.0.1", "", false));
+    assert(!owner_version_allowed("1.0.0", "1.0.1", "1.0.2", false));
+    assert(!owner_version_allowed("1.0.0", "0.9.9", "0.9.9", false));
+    assert(!owner_version_allowed("1.0.0", "1.0.1", "", true));
+    assert(!owner_version_allowed("1.0.0", "1.0.1-dev", "1.0.1-dev", true));
+    assert(owner_version_allowed("1.0.0", "0.9.9", "0.9.9", true));
+#else
     /* version, the user asked for it, the device takes prereleases */
     assert(!jetkvm_ota_signature_bypass("1.0.0", false, false));
     assert(!jetkvm_ota_signature_bypass("1.0.0", false, true));
@@ -95,6 +117,7 @@ static void test_bypass_rule(void)
     assert(!jetkvm_ota_signature_bypass("1.0.0+build.5", false, true));
     assert(!jetkvm_ota_signature_bypass("not-a-version", false, true));
     assert(!jetkvm_ota_signature_bypass("", false, true));
+#endif
 }
 
 /* --- A stand-in for HTTP -------------------------------------------------- */

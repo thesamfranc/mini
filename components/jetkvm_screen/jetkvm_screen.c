@@ -33,6 +33,7 @@
 #include "jetkvm_screen_regulatory.h"
 #include "jetkvm_screen_access_point.h"
 #include "jetkvm_screen_usb_debugging.h"
+#include "jetkvm_screen_netbird.h"
 #include "jetkvm_screen_local_access.h"
 #include "jetkvm_board_config.h"
 #include "jetkvm_control.h"
@@ -1120,6 +1121,7 @@ static void apply_state(const jetkvm_screen_state_t *state)
     __atomic_store_n(&s_rendered_usb_connected, state->usb_connected,
                      __ATOMIC_RELEASE);
     set_connection_label(objects.hdmi_status_label, state->hdmi_connected);
+    jetkvm_screen_netbird_apply(state->wifi_connection && !access_point ? state->netbird_status : 0);
     jetkvm_screen_usb_debugging_apply(state->usb_debugging_enabled, state->usb_debugging_active);
     if (jetkvm_screen_local_access_apply(!state->local_access_off)) {
         jetkvm_screen_buttons_set_local_access(state->local_access_off);

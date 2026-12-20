@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+src=components/jetkvm_netbird
+cc -std=c11 -Wall -Wextra -Werror -I"$src" "$src/policy.c" tools/netbird/test_policy.c -o "$tmp/policy"
+"$tmp/policy"
+revision=$(awk '/^set\(revision / {print substr($2,1,40)}' cmake/netbird.cmake)
+digest=$(awk '/^set\(digest / {print substr($2,1,64)}' cmake/netbird.cmake)
+curl -fsSL --retry 2 "https://codeload.github.com/insight-it-gmbh/netbird-esp32/tar.gz/$revision" -o "$tmp/source.tar.gz"
+echo "$digest  $tmp/source.tar.gz" | shasum -a 256 -c -
+tar -xzf "$tmp/source.tar.gz" -C "$tmp"
+root="$tmp/netbird-esp32-$revision"
+patch="$PWD/patches/netbird-lite-idf6.patch"
+(cd "$root" && git apply "$patch")
+lib="$root/components/netbird_lite"
+sed -n '
+    /^static void set_state(/,/^}/p
+    /^static peer_t \*peer_by_key(/,/^}/p
+    /^static atomic_uint active_tags;/p
+    /^static bool peer_wake(/,/^}/p
+    /^static void peer_sleep(/,/^}/p
+    /^static void peer_mode(/,/^}/p
+    /^static void sig_on_msg(/,/^}/p
+    /^static void apply_peerconfig(/,/^}/p
+    /^static void apply_map(/,/^}/p
+' \
+    "$lib/src/nbl_ctrl.c" > "$tmp/profile.inc"
+sed -n '/^bool jetkvm_netbird_route(/,/^}/p' components/webrtc_transport/api_http.c >> "$tmp/profile.inc"
+echo 'typedef int esp_err_t;' > "$tmp/esp_err.h"
+cc -std=c11 -Wall -Wextra -Werror -I"$tmp" -I"$lib/include" -I"$lib/src" -I"$lib/vendor/nanopb" \
+    -I"$lib/proto_gen" -DPB_FIELD_32BIT=0 tools/netbird/test_profile.c "$lib/src/nbl_netmap.c" \
+    "$lib/src/nbl_acl.c" "$lib/proto_gen/"{nbl_mgmt,nbl_signal}.pb.c "$lib/vendor/nanopb/"{pb_decode,pb_common}.c -o "$tmp/profile"
+"$tmp/profile"
+mkdir -p work-netbird-notices
+cp "$root"/{LICENSE,NOTICE,THIRD_PARTY_NOTICES.md} work-netbird-notices/
+find "$root/components/netbird_lite/vendor" -iname '*license*' -type f | while read -r path; do
+    cp "$path" "work-netbird-notices/$(basename "$(dirname "$path")")-$(basename "$path")"
+done
+bash "$root/tests/host/run.sh" 0

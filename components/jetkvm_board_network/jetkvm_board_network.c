@@ -2,6 +2,9 @@
 #include "jetkvm_board_network.h"
 #include "jetkvm_network_settings.h"
 #include "jetkvm_mac_address.h"
+#ifdef JETKVM_NETBIRD
+#include "jetkvm_netbird.h"
+#endif
 
 #include <inttypes.h>
 #include <stdbool.h>
@@ -455,6 +458,9 @@ static void screen_fill_static_state(jetkvm_screen_state_t *state,
 static void screen_update_dynamic_state(jetkvm_screen_state_t *state)
 {
     screen_network_apply(state);
+#ifdef JETKVM_NETBIRD
+    state->netbird_status = jetkvm_netbird_status(state->network_connected);
+#endif
     state->hdmi_connected = jetkvm_video_is_hdmi_connected();
     jetkvm_usb_hid_state_t usb_state = {0};
     state->usb_connected =

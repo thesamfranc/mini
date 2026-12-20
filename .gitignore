@@ -12,3 +12,5 @@ __pycache__/
 /frontend/e2e/remote-agent/remote-agent
 /tools/benches/*.env
 !/tools/benches/example.env
+
+/work-netbird-notices/

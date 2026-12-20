@@ -9,6 +9,8 @@ idf_component_register(
         "jetkvm_screen_buttons.c"
         "jetkvm_screen_home_address.c"
         "jetkvm_screen_usb_debugging.c"
+        "jetkvm_screen_netbird.c"
+        "assets/netbird_mark.c"
         "jetkvm_screen_local_access.c"
         "jetkvm_screen_regulatory.c"
         "jetkvm_screen_access_point.c"
