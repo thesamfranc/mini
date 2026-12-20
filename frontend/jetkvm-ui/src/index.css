@@ -399,6 +399,12 @@
   }
 }
 
+/* Keep small Fresh Energy indicators distinct on light surfaces. */
+.rounded-full.bg-green-500:not(:where(.dark, .dark *)) {
+  outline: 1px solid var(--color-fresh-ink);
+  outline-offset: -1px;
+}
+
 @property --button-emphasis-top {
   syntax: "<color>";
   inherits: false;
