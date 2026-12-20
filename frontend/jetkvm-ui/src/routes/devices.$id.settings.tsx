@@ -29,7 +29,7 @@ import { Navigate, Outlet, useLocation } from "react-router";
 import { useMediaQuery } from "usehooks-ts";
 
 import { cx } from "@/cva.config";
-import DeviceImage from "@assets/jetkvm-device-still.webp";
+import { DeviceImage } from "@assets/device-art";
 import { LinkButton } from "@components/Button";
 import { FailsafeModeBanner } from "@components/FailSafeModeBanner";
 import { JetKVMMarkIcon } from "@components/Icons";

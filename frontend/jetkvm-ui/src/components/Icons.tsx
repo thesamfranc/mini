@@ -16,19 +16,11 @@ export const GitHubIcon = ({ className }: { className?: string }) => (
 );
 
 export const JetKVMMarkIcon = ({ className }: { className?: string }) => (
-  <svg
-    viewBox="5 5 14 14"
-    fill="currentColor"
-    xmlns="http://www.w3.org/2000/svg"
+  <img
+    src={`${import.meta.env.BASE_URL}favicon.svg`}
+    alt=""
     className={clsx(className, "shrink-0")}
-  >
-    <path d="M13.885 12a1.895 1.895 0 1 1-3.79 0 1.895 1.895 0 0 1 3.79 0Z" />
-    <path
-      fillRule="evenodd"
-      clipRule="evenodd"
-      d="M7.59 9.363c.49.182.74.727.558 1.218A4.103 4.103 0 0 0 12 16.105a4.103 4.103 0 0 0 3.852-5.526.947.947 0 0 1 1.777-.658A5.998 5.998 0 0 1 12 18a5.998 5.998 0 0 1-5.628-8.078.947.947 0 0 1 1.218-.56ZM11.993 7.895c-.628 0-1.22.14-1.75.39a.947.947 0 1 1-.808-1.714A5.985 5.985 0 0 1 11.993 6c.913 0 1.78.204 2.557.57a.947.947 0 1 1-.808 1.715 4.09 4.09 0 0 0-1.75-.39Z"
-    />
-  </svg>
+  />
 );
 
 export const TailscaleIcon = ({ className }: { className?: string }) => (
