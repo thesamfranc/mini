@@ -1240,7 +1240,6 @@ static esp_err_t send_wake_key(bool pressed, uint32_t epoch)
     return error;
 }
 
-/* Returns true when a release of all keys is still pending. */
 static bool tap_wake_key(const input_command_t *command,
                          automatic_release_t releases[],
                          jetkvm_hid_keepalive_policy_state_t *keepalive)
