@@ -248,7 +248,6 @@ test('mouse and keyboard reports do not wake a host that sleeps, and the call wa
 // the USB bus active, as a Mac does in display sleep.
 test('the call wakeHost turns on a display that sleeps with an active USB bus', { timeout: 300_000 }, async t => {
   const shared = await start(t);
-  // hostAgent() has skipped the first test with the reason.
   if (shared.skip) return t.skip('needs a Linux host with the remote agent');
   const { mini, host } = shared;
   if (!(await host.exec(SCREEN_OFF).then(() => true, () => false))) {
