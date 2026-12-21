@@ -3514,7 +3514,7 @@ bool jetkvm_hid_input_get_usb_configuration(
     return true;
 }
 
-static jetkvm_usb_wake_result_t signal_remote_wakeup(void)
+jetkvm_usb_wake_result_t jetkvm_hid_input_wake_usb_only(void)
 {
     bool bridge_initialized;
     portENTER_CRITICAL(&s_state_lock);
@@ -3609,7 +3609,7 @@ static void press_wake_key(bool resuming)
 jetkvm_usb_wake_result_t jetkvm_hid_input_wake_host(void *ctx)
 {
     (void)ctx;
-    const jetkvm_usb_wake_result_t result = signal_remote_wakeup();
+    const jetkvm_usb_wake_result_t result = jetkvm_hid_input_wake_usb_only();
     if (result == JETKVM_USB_WAKE_SUCCEEDED ||
         result == JETKVM_USB_WAKE_NOOP) {
         press_wake_key(result == JETKVM_USB_WAKE_SUCCEEDED);

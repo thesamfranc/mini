@@ -278,7 +278,7 @@ static void run_job(rpc_job_t *job, rpc_queue_t queue)
         },
         .deregister_device = deregister,
         .deregister_device_ctx = job,
-        .wake_host = rpc_wake_host_adapter,
+        .wake_host = job->waiter ? rpc_wake_usb_only_adapter : rpc_wake_host_adapter,
         .guest_clipboard = jetkvm_control_default_guest_clipboard_context(),
         .guest_file = jetkvm_control_default_guest_file_context(),
         /* Input of a cloud session or of an API token does not keep the

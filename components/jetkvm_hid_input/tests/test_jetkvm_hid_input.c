@@ -1138,6 +1138,9 @@ static void test_wake_taps_shift_and_keeps_held_keys(void)
 {
     fake_usb_set_state(usb_state(true, true, true, false, false));
     hold_local_keys(0x01U, 0x04U);
+    assert(jetkvm_hid_input_wake_usb_only() == JETKVM_USB_WAKE_NOOP);
+    sleep_ms(50U);
+    assert(fake_usb_report_count() == 0U);
     assert(jetkvm_hid_input_wake_host(NULL) == JETKVM_USB_WAKE_NOOP);
     expect_shift_tap_over(0x01U, 0x04U);
 
@@ -1165,6 +1168,10 @@ static void test_wake_taps_shift_and_keeps_held_keys(void)
     hold_local_keys(0U, 0U);
     fake_usb_set_state(usb_state(true, true, true, true, true));
     fake_usb_set_wake_resumes(true);
+    assert(jetkvm_hid_input_wake_usb_only() == JETKVM_USB_WAKE_SUCCEEDED);
+    sleep_ms(50U);
+    assert(fake_usb_report_count() == 0U);
+    fake_usb_set_state(usb_state(true, true, true, true, true));
     assert(jetkvm_hid_input_wake_host(NULL) == JETKVM_USB_WAKE_SUCCEEDED);
     expect_shift_tap_over(0U, 0U);
     fake_usb_set_wake_resumes(false);

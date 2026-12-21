@@ -699,6 +699,12 @@ rpc_set_usb_descriptor_config(
     return rpc_apply_usb_configuration(&configuration);
 }
 
+jetkvm_usb_wake_result_t rpc_wake_usb_only_adapter(void *ctx)
+{
+    (void)ctx;
+    return jetkvm_hid_input_wake_usb_only();
+}
+
 jetkvm_usb_wake_result_t rpc_wake_host_adapter(void *ctx)
 {
     return jetkvm_hid_input_wake_host(ctx);

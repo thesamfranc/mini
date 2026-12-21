@@ -85,6 +85,8 @@ jetkvm_control_result_t jetkvm_control_handle_rpc_with_context(
             JETKVM_USB_EMULATION_CHANGE_ACCEPTED ? NULL : "failed";
     } else if (strstr((const char *)input, "factoryReset")) {
         error = context->factory_reset(context->factory_reset_ctx);
+    } else if (strstr((const char *)input, "wakeHost")) {
+        error = context->wake_host(NULL) == JETKVM_USB_WAKE_NOOP ? NULL : "failed";
     } else error = context->deregister_device(context->deregister_device_ctx);
     assert(capacity > 3);
     strcpy(output, error ? "err" : "ok");
@@ -121,6 +123,8 @@ jetkvm_usb_configuration_change_result_t rpc_set_usb_devices_adapter(
     const jetkvm_usb_devices_t *devices, void *ctx)
 { (void)devices; (void)ctx; media_adapter_called(); return 0; }
 jetkvm_usb_wake_result_t rpc_wake_host_adapter(void *ctx)
+{ (void)ctx; assert(0); return JETKVM_USB_WAKE_FAILED; }
+jetkvm_usb_wake_result_t rpc_wake_usb_only_adapter(void *ctx)
 { (void)ctx; return JETKVM_USB_WAKE_NOOP; }
 jetkvm_usb_configuration_change_result_t rpc_set_usb_device_state_adapter(
     jetkvm_usb_device_t device, bool enabled, void *ctx)
@@ -225,6 +229,11 @@ static void test_api_call(void)
 {
     static const char input[] = "{\"id\":1,\"method\":\"deregisterDevice\"}";
     rpc_worker_reply_t reply;
+    static const char wake[] = "{\"id\":1,\"method\":\"wakeHost\"}";
+    semaphore_wait_hook = complete;
+    assert(rpc_worker_call((const uint8_t *)wake, strlen(wake), NULL, NULL, &reply));
+    assert(reply.length == 2 && !strcmp(rpc_worker_reply_text(&reply), "ok"));
+    rpc_worker_call_finish(&reply);
     const int prepared_before = prepared, published_before = published;
     semaphore_wait_hook = session_ends_then_worker_runs;
     /* No login epoch applies: jetkvm_access_lock_epoch() here admits only
