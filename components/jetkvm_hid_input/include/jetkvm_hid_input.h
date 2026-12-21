@@ -328,6 +328,7 @@ bool jetkvm_hid_input_get_key_down_state(
 bool jetkvm_hid_input_get_usb_state(jetkvm_usb_state_t *state, void *ctx);
 bool jetkvm_hid_input_get_usb_configuration(
     jetkvm_usb_configuration_snapshot_t *snapshot, void *ctx);
+jetkvm_usb_wake_result_t jetkvm_hid_input_wake_usb_only(void);
 jetkvm_usb_wake_result_t jetkvm_hid_input_wake_host(void *ctx);
 
 #ifdef __cplusplus
