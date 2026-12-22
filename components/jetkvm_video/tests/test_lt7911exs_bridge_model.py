@@ -133,6 +133,7 @@ esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const uint
 
 typedef struct {
     bool withdrawn;
+    bool source_present;
     unsigned edid_blocks;
     uint8_t edid[256];
     unsigned offered_edid_blocks;
@@ -724,7 +725,8 @@ static uint8_t read_reg(uint8_t reg)
         return output == OUTPUT_STAYS_ON || regs[LT_E0_OUTPUT_ENABLE] ? LT_TX_STATE_RUN
                                                                       : LT_TX_STATE_WAIT_OUTPUT;
     case LT_E0_STATUS:
-        return (uint8_t)(command_result | (model_firmware.withdrawn ? LT_STATUS_INPUT_WITHDRAWN : 0) |
+        return (uint8_t)(command_result | (model_firmware.source_present ? LT_STATUS_SOURCE_PRESENT : 0) |
+                         (model_firmware.withdrawn ? LT_STATUS_INPUT_WITHDRAWN : 0) |
                          (CONFIG_JETKVM_HDMI_BRIDGE_LT7911EXS_INPUT_HDMI ? LT_STATUS_INPUT_HDMI : 0));
     default:
         return 0;
@@ -903,6 +905,7 @@ scenarios = r'''
 #include "lt7911exs_internal.h"
 #include "lt7911exs_regs.h"
 #include "model.h"
+#include "tc358743_regs.h"
 
 #define CHECK(condition) do { \
     if (!(condition)) { \
@@ -978,6 +981,26 @@ static void failed_offer_is_reported(void)
     const esp_err_t first = lt7911exs_set_hpd_output(&ctx, true);
     CHECK(model_firmware.withdrawn);
     CHECK(first != ESP_OK);
+    CHECK(lt7911exs_set_hpd_output(&ctx, true) == ESP_OK);
+    CHECK(source_was_offered(edid_a));
+}
+
+static void withdrawn_input_tracks_cable_changes(void)
+{
+    set_up_bridge();
+    CHECK(lt7911exs_set_hpd_output(&ctx, false) == ESP_OK);
+    uint8_t status = 0xff;
+    CHECK(lt7911exs_get_sys_status(&ctx, &status) == ESP_OK);
+    CHECK(!(status & MASK_S_DDC5V));
+    model_firmware.source_present = true;
+    CHECK(lt7911exs_get_sys_status(&ctx, &status) == ESP_OK);
+    CHECK(status & MASK_S_DDC5V);
+    model_firmware.source_present = false;
+    model_fail_reads(LT_E0_STATUS, 1);
+    CHECK(lt7911exs_get_sys_status(&ctx, &status) != ESP_OK);
+    CHECK(lt7911exs_get_sys_status(&ctx, &status) == ESP_OK);
+    CHECK(!(status & MASK_S_DDC5V));
+    CHECK(model_firmware.withdrawn);
     CHECK(lt7911exs_set_hpd_output(&ctx, true) == ESP_OK);
     CHECK(source_was_offered(edid_a));
 }
@@ -1342,6 +1365,7 @@ static const struct {
 } all[] = {
 #define SCENARIO(name) { #name, name }
     SCENARIO(failed_offer_is_reported),
+    SCENARIO(withdrawn_input_tracks_cable_changes),
     SCENARIO(status_not_read_at_the_start_still_gets_the_offer),
     SCENARIO(withdrawal_taken_without_an_answer_is_followed_by_the_offer),
     SCENARIO(output_that_stays_on_fails_the_stop),

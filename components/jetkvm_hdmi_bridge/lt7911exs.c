@@ -610,8 +610,15 @@ esp_err_t lt7911exs_get_sys_status(jetkvm_hdmi_bridge_t *ctx, uint8_t *sys_statu
     uint8_t status = 0;
     const int64_t now_us = esp_timer_get_time();
     if (lt7911exs_input_withdrawn()) {
-        /* Ours to restore; report the cable so the caller raises HPD. */
-        status |= MASK_S_DDC5V;
+        uint8_t flags = 0;
+        if (lt7911exs_has_interface()) {
+            ESP_RETURN_ON_ERROR(lt7911exs_read(LT_BANK_STATUS, LT_E0_STATUS, &flags, 1),
+                                ctx->log_tag, "source status read failed");
+        }
+        s_wait_since_us = 0;
+        s_restart_count = 0;
+        *sys_status = (flags & LT_STATUS_SOURCE_PRESENT) ? MASK_S_DDC5V : 0;
+        return ESP_OK;
     } else if (state[0] >= lt7911exs_rx_levels.source) {
         status |= MASK_S_DDC5V;
         s_wait_since_us = 0;
