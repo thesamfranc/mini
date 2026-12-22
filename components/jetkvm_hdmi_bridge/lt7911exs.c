@@ -31,9 +31,7 @@
 #include "esp_timer.h"
 
 static i2c_master_dev_handle_t s_dev;
-/* Automatic re-attach, see lt7911exs_get_sys_status(). */
 static int64_t s_wait_since_us;
-/* Not 0: the driver itself detached, and attaches again at this time. */
 static unsigned s_restart_count;
 
 
