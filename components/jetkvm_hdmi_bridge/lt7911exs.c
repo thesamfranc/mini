@@ -1,15 +1,4 @@
-/* LT7911EXS -> MIPI-CSI bridge driver.
- *
- * The part of the bridge API of include/jetkvm_hdmi_bridge.h that has work
- * to do on boards that carry an LT7911EXS in place of the TC358743;
- * jetkvm_hdmi_bridge.c calls it when it found the bridge at the LT7911EXS's
- * I2C address. See README.md for the wiring and the register map. The
- * bridge runs its own firmware, which owns the receiver and the timing of
- * the CSI transmitter. The driver reads its status and, through the
- * firmware's host interface, supplies the EDID, the lane count and clock
- * mode, starts and stops the CSI output, and withdraws the input from the
- * source. What depends on the input (USB-C or HDMI) is in
- * lt7911exs_<variant>.c. */
+/* The bridge firmware owns the receiver and CSI transmitter timing. */
 
 #include "sdkconfig.h"
 

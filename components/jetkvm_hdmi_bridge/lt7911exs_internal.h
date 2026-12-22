@@ -48,9 +48,6 @@ esp_err_t lt7911exs_command_result(uint8_t command, uint8_t argument, uint8_t *r
 /* True when the bridge firmware has the host interface this driver uses. */
 bool lt7911exs_has_interface(void);
 
-/* Input variant (lt7911exs_<variant>.c, chosen by
- * CONFIG_JETKVM_HDMI_BRIDGE_LT7911EXS_INPUT_*). */
-
 /* The receiver state (E0:AE) from which the bridge has: a source on the
  * input, its clock, the receiver PLL locked on it, a stable link; and the
  * state in which video is ready. The states are the input variant's. */
