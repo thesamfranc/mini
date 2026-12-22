@@ -1041,13 +1041,27 @@ static void output_that_stays_on_fails_the_stop(void)
     CHECK(lt7911exs_enable_stream(&ctx, false) != ESP_OK);
 }
 
-static void stop_without_an_answer_is_no_error(void)
+static void stop_retries_a_failed_write(void)
 {
     set_up_bridge();
     model_output(OUTPUT_FOLLOWS_ENABLE);
     CHECK(lt7911exs_enable_stream(&ctx, true) == ESP_OK);
-    model_fail_reads(LT_E0_TX_STATE, MODEL_ALWAYS);
+    model_fail_writes(LT_E0_OUTPUT_ENABLE, 0, 1);
     CHECK(lt7911exs_enable_stream(&ctx, false) == ESP_OK);
+    uint8_t state = 0;
+    CHECK(lt7911exs_read(LT_BANK_STATUS, LT_E0_TX_STATE, &state, 1) == ESP_OK);
+    CHECK(state == LT_TX_STATE_WAIT_OUTPUT);
+}
+
+static void stop_requires_confirmation(void)
+{
+    set_up_bridge();
+    model_output(OUTPUT_FOLLOWS_ENABLE);
+    CHECK(lt7911exs_enable_stream(&ctx, true) == ESP_OK);
+    model_fail_writes(LT_E0_OUTPUT_ENABLE, 0, 2);
+    CHECK(lt7911exs_enable_stream(&ctx, false) != ESP_OK);
+    model_fail_reads(LT_E0_TX_STATE, MODEL_ALWAYS);
+    CHECK(lt7911exs_enable_stream(&ctx, false) != ESP_OK);
 }
 
 static void failed_edid_at_setup_is_reported(void)
@@ -1369,7 +1383,8 @@ static const struct {
     SCENARIO(status_not_read_at_the_start_still_gets_the_offer),
     SCENARIO(withdrawal_taken_without_an_answer_is_followed_by_the_offer),
     SCENARIO(output_that_stays_on_fails_the_stop),
-    SCENARIO(stop_without_an_answer_is_no_error),
+    SCENARIO(stop_retries_a_failed_write),
+    SCENARIO(stop_requires_confirmation),
     SCENARIO(failed_edid_at_setup_is_reported),
     SCENARIO(offer_left_over_is_made_with_the_same_edid),
     SCENARIO(withdrawal_left_over_is_made_with_the_same_edid),

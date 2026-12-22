@@ -443,11 +443,8 @@ esp_err_t lt7911exs_enable_stream(jetkvm_hdmi_bridge_t *ctx, bool enable)
     if (enable || error == ESP_OK || unchanged) {
         return error;
     }
-    /* The callers stop the stream on their way out of a failure and treat
-     * an error here as fatal. A bridge that does not answer (it is being
-     * reset) sends nothing, and after a reset its output is off anyway. */
-    ESP_LOGW(ctx->log_tag, "bridge output stop not confirmed: %s", esp_err_to_name(error));
-    return ESP_OK;
+    ESP_LOGW(ctx->log_tag, "retrying bridge output stop: %s", esp_err_to_name(error));
+    return lt_output_enable(ctx, false, &unchanged);
 }
 
 
