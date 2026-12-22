@@ -986,8 +986,6 @@ static void status_not_read_at_the_start_still_gets_the_offer(void)
 {
     make_edid(edid_a, 1);
     model_power_on(SLOT_IMAGE, true);
-    /* The bridge ran through a restart of the Mini, with the EDID in use and
-     * the input withdrawn. */
     model_firmware.causes = 0;
     model_firmware.edid_blocks = 2;
     memcpy(model_firmware.edid, edid_a, sizeof(edid_a));

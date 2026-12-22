@@ -108,16 +108,12 @@ static void power_on(board_t carried, bool firmware_runs)
 
 int main(void)
 {
-    /* The P4 restarted and the LT7911EXS kept running: it gets no reset,
-     * at the start or at a later reset of the bridge. */
     power_on(BOARD_LT7911EXS, true);
     tc_hw_reset(&ctx);
     assert(tc_bridge_is_lt7911exs() && resets == 0 && attaches == 1);
     tc_hw_reset(&ctx);
     assert(resets == 0 && attaches == 1 && lt_resets == 2 && input_resets == 0);
 
-    /* A TC358743 gets its reset each time, without the wait for an
-     * LT7911EXS, and is not asked for an LT7911EXS again. */
     power_on(BOARD_TC358743, false);
     tc_hw_reset(&ctx);
     assert(!tc_bridge_is_lt7911exs() && resets == 1 && ms_waited < LT_BOOT_MS);
@@ -125,8 +121,6 @@ int main(void)
     tc_hw_reset(&ctx);
     assert(resets == 2 && lt_probes == probes && attaches == 0);
 
-    /* An LT7911EXS that does not answer yet is reset as a TC358743 would
-     * be, and is found once its firmware runs. */
     power_on(BOARD_LT7911EXS, false);
     tc_hw_reset(&ctx);
     assert(tc_bridge_is_lt7911exs() && resets == 1 && attaches == 1 && input_resets == 1);
