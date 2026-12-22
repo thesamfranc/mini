@@ -54,3 +54,6 @@ CONFIG_LV_FONT_MONTSERRAT_16=y
 
 # Hotspot mode shows the QR code of its network on the display.
 CONFIG_LV_USE_QRCODE=y
+
+# The Mini W OTA release updates the ESP application only.
+CONFIG_JETKVM_HDMI_BRIDGE_LT7911EXS_EMBED_FIRMWARE=n
