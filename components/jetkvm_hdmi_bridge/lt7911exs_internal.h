@@ -66,7 +66,6 @@ esp_err_t lt7911exs_input_source_present(bool *present);
 /* false withdraws the input from the source, which then sees no display
  * (hot-plug low); true offers it again. */
 esp_err_t lt7911exs_input_advertise(const char *log_tag, bool advertised);
-/* True between lt7911exs_input_advertise(false) and (true). */
 bool lt7911exs_input_withdrawn(void);
 /* Makes a source that is attached but stuck before the receiver's
  * wait-for-plug state start over from the cable attach. */
@@ -74,7 +73,6 @@ esp_err_t lt7911exs_input_restart(void);
 /* The bridge was reset. Its firmware starts with the input withdrawn and
  * waits for the driver to offer it. */
 void lt7911exs_input_bridge_reset(void);
-/* What the firmware reports about the input: withdrawn or offered. */
 void lt7911exs_input_set_withdrawn(bool withdrawn);
 
 /* Compares the bridge's firmware slot with the image built into this

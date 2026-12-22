@@ -81,7 +81,6 @@ static esp_err_t lt_write_block(uint8_t reg, const uint8_t *data, size_t len)
  * the firmware has published. */
 static uint32_t s_int_edges;
 
-/* Given at every edge; lt_int_wait() takes it. */
 static SemaphoreHandle_t s_int_event;
 
 /* The handler switches the interrupt off, and lt_int_arm() switches it on
@@ -342,7 +341,6 @@ esp_err_t lt7911exs_probe_chip(jetkvm_hdmi_bridge_t *ctx)
         bool reset = false;
         const esp_err_t sync = lt7911exs_firmware_sync(ctx->log_tag, &reset);
         if (reset) {
-            /* Start the new image (or, after a failure, whatever boots). */
             lt_pulse_reset(ctx);
             ESP_RETURN_ON_ERROR(sync, ctx->log_tag, "bridge firmware update failed");
         }
@@ -667,7 +665,6 @@ esp_err_t lt7911exs_setup_lost(jetkvm_hdmi_bridge_t *ctx, bool *lost)
     uint8_t block[2] = { 0 };
     ESP_RETURN_ON_ERROR(lt7911exs_read(LT_BANK_STATUS, LT_E0_IF_ID, block, sizeof(block)),
                         ctx->log_tag, "interface id read failed");
-    /* The caller does not read the events in each of its states. */
     if ((block[1] & LT_INT_RESTART) != 0 || s_restore_pending) {
         (void)lt7911exs_take_events(ctx);
     }

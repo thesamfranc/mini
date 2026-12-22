@@ -33,7 +33,6 @@
 #define LT_E0_IF_ID             0xa7
 #define LT_IF_ID_MASK           0xf0
 #define LT_IF_ID                0xa0
-/* The version this driver is written for. */
 #define LT_IF_VERSION           2
 /* Interrupt causes pending. The interrupt line is low while one is. */
 #define LT_E0_INT               0xa8

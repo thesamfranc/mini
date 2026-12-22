@@ -2,7 +2,6 @@
 # by the I2C address the bridge answers at.
 set(_jetkvm_bridge_embed_files)
 if(CONFIG_JETKVM_HDMI_BRIDGE_LT7911EXS_EMBED_FIRMWARE)
-    # One image per input variant; the symbol name follows the file name.
     if(CONFIG_JETKVM_HDMI_BRIDGE_LT7911EXS_INPUT_TYPEC)
         list(APPEND _jetkvm_bridge_embed_files "firmware/lt7911exs_typec.bin")
     else()
