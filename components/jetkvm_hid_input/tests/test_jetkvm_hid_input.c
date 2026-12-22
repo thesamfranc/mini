@@ -1425,9 +1425,10 @@ static void submit_keyboard(uint8_t modifier, uint8_t key)
 
 static void start_text_tests(void)
 {
+    fake_usb_reset_log();
     assert(jetkvm_hid_input_set_active_generation(TEXT_GENERATION) ==
            ESP_OK);
-    sleep_ms(20U);
+    EXPECT_REPORTS(0U, { 0U, 0U });
 }
 
 static void test_type_text_uses_the_layout(void)
