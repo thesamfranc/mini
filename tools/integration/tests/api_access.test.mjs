@@ -48,6 +48,9 @@ test('a token calls the methods of its role without a browser session, until a p
 
   const read = await view.rpc('getDeviceID');
   assert.deepEqual([read.status, read.json], [200, { jsonrpc: '2.0', id: read.json.id, result: deviceId }]);
+  assert.deepEqual(refusal(await view.rpc('getCloudState')), [403, ROLE_TOO_LOW]);
+  assert.deepEqual(refusal(await control.rpc('getCloudState')), [403, ROLE_TOO_LOW]);
+  assert.deepEqual(refusal(await api.anonymous('getCloudState')), [401, NO_TOKEN]);
   assert.deepEqual(refusal(await api.anonymous('getDeviceID')), [401, NO_TOKEN], 'a call without a token');
   assert.deepEqual(refusal(await api.call('/api/rpc', `${view.secret}x`, 'getDeviceID')), [401, NO_TOKEN], 'a call with a changed token');
   assert.deepEqual(refusal(await view.rpc('keyboardReport', RELEASE_KEYS)), [403, ROLE_TOO_LOW], 'input with the View role');
