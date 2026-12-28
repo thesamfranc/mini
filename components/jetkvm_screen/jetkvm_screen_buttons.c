@@ -399,9 +399,6 @@ static void hide_back_button(lv_obj_t *header)
 
 static void buttons_fit(void)
 {
-    /* Reserve the panel edge beside the buttons for the badges (see
-     * layout()) while keeping the generated components, fonts, header and
-     * styling. */
     lv_obj_t *all[] = {objects.boot_screen, objects.no_network_screen, objects.home_screen,
         objects.menu_screen, objects.menu_advanced_screen, objects.menu_network_screen,
         objects.about_screen, objects.status_screen, objects.reset_config_screen,
@@ -437,7 +434,6 @@ static void buttons_fit(void)
         hide_back_button(headers[i]);
     }
 
-    /* Only the badges are opaque on this overlay. */
     strip = plain(lv_layer_top(), 0, 0, 240, 240, COLOR_STRIP);
     lv_obj_set_style_bg_opa(strip, LV_OPA_TRANSP, 0);
     lv_obj_add_flag(strip, LV_OBJ_FLAG_OVERFLOW_VISIBLE);

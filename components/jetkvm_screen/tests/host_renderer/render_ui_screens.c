@@ -147,8 +147,6 @@ int main(int argc, char **argv)
         return 1;
     }
     set_representative_text();
-    /* Both boards have the two buttons, so each page is drawn beside the
-     * button strip, as on the device at 0 degrees. */
     host_ui_start_buttons();
 
     for (int id = SCREEN_ID_BOOT_SCREEN; id <= SCREEN_ID_SWITCH_DHCP_CLIENT_SCREEN;
@@ -157,7 +155,6 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    /* Focus USB Debugging after the optional hotspot tile. */
     static const struct {
         const char *name;
         bool enabled, active;
