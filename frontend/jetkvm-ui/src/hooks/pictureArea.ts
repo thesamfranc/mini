@@ -1,4 +1,3 @@
-/** Black bar on each side, as a fraction of the video. */
 export interface PictureArea {
   x: number;
   y: number;

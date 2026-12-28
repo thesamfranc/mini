@@ -258,7 +258,6 @@ static void test_still(void)
         assert(probe(true));
     }
 
-    /* Each change comes when the next probe would find the picture still. */
     for (unsigned offset = 0; offset < 8; offset++) {
         const unsigned x = 400 + offset, y = 200 + offset;
         new_scene();

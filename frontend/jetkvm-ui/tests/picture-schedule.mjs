@@ -15,8 +15,6 @@ const { PictureSchedule, keepPictureSchedule } = await import(
 const ticksAt = (hz, count = 61) =>
   Array.from({ length: count }, (_, index) => 500 + (index * 1000) / hz);
 
-// late(n) is how late picture n arrives, in ms. Returns when each picture
-// arrived, as a phase of the screen's refresh, and the refresh it arrived in.
 function run({ hz, seconds, late = () => 0, start = 0, platform = "other", every = 1 }) {
   const refresh = 1000 / hz;
   const ticks = ticksAt(hz);

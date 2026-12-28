@@ -178,7 +178,6 @@ static void test_browser_frame_reaches_the_host(void)
     assert(usb_frame && usb_frame_size == size);
     assert(memcmp(usb_frame, picture, size) == 0);
 
-    /* A stream that stops frees the pieces of a frame that is not complete. */
     jetkvm_camera_push_chunk(picture, 100, false);
     host_stops();
     run_task(1);

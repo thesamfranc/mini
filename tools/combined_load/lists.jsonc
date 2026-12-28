@@ -45,9 +45,6 @@
       "holdSeconds": 0 }
   ],
 
-  // Broad coverage of features together: first half over HTTP (including the
-  // tlsReserveMin update-check series and takeover), second half over HTTPS
-  // from Tailscale through the final OTA.
   "full": [
     { "state": { "video": true },
       "holdSeconds": 3 },
