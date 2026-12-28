@@ -4,6 +4,7 @@
 #define SCREEN_FRESH_ENERGY 0xb3df84
 
 /* Fine detail needs a lighter tint than the filled controls on a black panel. */
+#define SCREEN_PLUM_PRESSED 0x702754
 #define SCREEN_PLUM_INK 0xe2aacd
 #define SCREEN_PLUM_MUTED 0xc3aaba
 #define SCREEN_ON_PLUM 0xeadde5

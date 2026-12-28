@@ -71,10 +71,8 @@ typedef enum {
 
 jetkvm_screen_button_role_t jetkvm_screen_button_role(uint16_t degrees, jetkvm_screen_button_id_t button);
 
-/* The native row of a pillar part that belongs to a role: parts are laid out
- * beside SW3 for Back and beside SW2 for Down at 0 degrees, and move by the
- * distance between the two buttons' slots when the roles swap. */
-int jetkvm_screen_pillar_role_row(uint16_t degrees, int row);
+/* Native panel row at the centre of the physical button assigned to this role. */
+int jetkvm_screen_button_row(uint16_t degrees, jetkvm_screen_button_role_t role);
 
 #ifdef __cplusplus
 }

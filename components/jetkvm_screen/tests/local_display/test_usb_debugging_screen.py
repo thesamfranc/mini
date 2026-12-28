@@ -102,8 +102,8 @@ prefix = r'''
 #define COLOR_ACTIVE 0x86b0ff
 enum { SCREEN_ID_HOME_SCREEN = 1, SCREEN_ID_NO_NETWORK_SCREEN = 2 };
 typedef struct { bool ready, active, dark; } local_display_state_t;
-static lv_obj_t icon_top, icon_bottom, track_obj, fill_obj;
-static lv_obj_t *top_icon = &icon_top, *bottom_icon = &icon_bottom, *track = &track_obj, *fill = &fill_obj;
+static lv_obj_t track_obj, fill_obj;
+static lv_obj_t *track = &track_obj, *fill = &fill_obj;
 static lv_obj_t *items[5];
 static bool s_local_access;
 static lv_obj_t local_access_btn;

@@ -40,8 +40,8 @@ static struct {
     lv_obj_t *menu_screen, *menu_btn_advanced_reboot, *menu_btn_advanced_reset_config,
         *about_screen, *about_items_container, *status_items_container, *menu_advanced_screen;
 } objects = {&menu_screen, &reboot_btn, &reset_btn, &about_screen, &list, &status_list, &advanced_screen};
-static lv_obj_t icon_top, icon_bottom, track_obj, fill_obj;
-static lv_obj_t *top_icon = &icon_top, *bottom_icon = &icon_bottom, *track = &track_obj, *fill = &fill_obj;
+static lv_obj_t track_obj, fill_obj;
+static lv_obj_t *track = &track_obj, *fill = &fill_obj;
 static bool access_point, qr_open;
 static lv_obj_t *items[5];
 static lv_obj_t *hold_accept;

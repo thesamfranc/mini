@@ -28,10 +28,8 @@
  * Adapts the generated screens, their existing widgets and action callbacks
  * to the two push buttons beside the panel's native right edge.
  *
- * A strip beside the buttons shows one icon per button. When the picture is
- * turned, the strip stays beside the buttons on whichever canvas edge they
- * are on, its shapes keep their place on the panel, and its icons and text
- * are drawn upright. The button at the top or on the left as the reader sees
+ * The badges follow the physical buttons as the screen turns. Icons stay
+ * upright. The button at the top or on the left as the reader sees
  * the screen is Back (Control Center on the home screen); the other is Down or Scroll
  * on a tap, and a 700 ms hold accepts the highlighted entry or the Set up
  * Wi-Fi confirmation (jetkvm_screen_button_role()). Reboot Device and USB
@@ -60,25 +58,14 @@ static const char *TAG = "screen_buttons";
 /* A tap must not flash the hold bar; show it only once a press lasts this long. */
 #define BUTTON_HOLD_SHOW_MS 200U
 
-/* Strip parts are placed in the frame of jetkvm_screen_pillar_rect(): u runs
- * across the strip from its inner side, s along the button edge from SW3's
- * end. */
 #define STRIP_WIDTH 26
-/* Screen content keeps EDGE_PAD from the panel edges and STRIP_CLEAR from
- * the edge where the strip is. */
 #define EDGE_PAD 12
 #define STRIP_CLEAR (STRIP_WIDTH + 8)
 #define TRACK_WIDTH 16
-/* The hold bar sits beside the icon of the held button and fills toward
- * the button. */
-#define TOP_TRACK_Y 100
-#define BOTTOM_TRACK_Y 237
 #define PILLAR_RADIUS 10
 #define BADGE_HEIGHT 32
+#define PAIRED_HEIGHT 48
 #define HOME_LOGO_MARK_WIDTH 32
-#define TOP_ICON_Y 76
-#define BOTTOM_ICON_Y 202
-#define HOLD_HINT_Y 219
 #define COLOR_STRIP SCREEN_TILE
 #define COLOR_DIM SCREEN_PLUM_MUTED
 #define COLOR_ACTIVE SCREEN_PLUM_INK
@@ -106,23 +93,13 @@ static uint32_t s_notify_bits;
 static uint32_t s_changed;
 
 static lv_obj_t *strip, *top_icon, *bottom_icon, *hold_hint, *track, *fill;
-static lv_obj_t *home_marks, *top_badge, *bottom_badge, *body, *qr_mark;
+static lv_obj_t *sliders, *top_badge, *bottom_badge, *gear, *qr_mark;
 static lv_obj_t *screens[12];
 /* The clockwise turn of the picture on the panel. */
 static uint16_t s_degrees;
 /* The hold bar serves SW2 (else SW3) and shows this many pixels. */
 static bool track_bottom;
 static int fill_width;
-/* Strip parts, placed again when the picture turns. */
-typedef struct {
-    lv_obj_t *obj;
-    int16_t u, s, w, h;
-    bool upright;
-    /* A part of a role moves to the other button when the roles swap. */
-    bool role;
-} strip_part_t;
-static strip_part_t parts[10];
-static unsigned part_count;
 static lv_obj_t *items[6];
 /* A confirmation button accepted with the menu hold (CLICKED) instead of
  * its own countdown. */
@@ -188,63 +165,77 @@ static void place(lv_obj_t *obj, int u, int s, int w, int h, bool upright)
     lv_obj_set_size(obj, r.w, r.h);
 }
 
-static lv_obj_t *part(lv_obj_t *obj, int u, int s, int w, int h, bool upright, bool role)
-{
-    parts[part_count++] = (strip_part_t){obj, u, s, w, h, upright, role};
-    place(obj, u, role ? jetkvm_screen_pillar_role_row(s_degrees, s) : s, w, h, upright);
-    return obj;
-}
-
-static lv_obj_t *icon(int y, const lv_font_t *font, unsigned color)
+static lv_obj_t *icon(const lv_font_t *font, unsigned color)
 {
     lv_obj_t *obj = lv_label_create(strip);
     lv_obj_set_style_text_font(obj, font, 0);
     lv_obj_set_style_text_color(obj, lv_color_hex(color), 0);
     lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(obj, "");
-    return part(obj, 0, y, STRIP_WIDTH, lv_font_get_line_height(font), true, true);
+    return obj;
 }
 
-static lv_obj_t *badge(int center)
+static lv_obj_t *badge(void)
 {
-    lv_obj_t *obj = plain(home_marks, 0, 0, 1, 1, SCREEN_ENERGY_PLUM);
+    lv_obj_t *obj = plain(strip, 0, 0, 1, 1, SCREEN_ENERGY_PLUM);
     lv_obj_set_style_radius(obj, PILLAR_RADIUS, 0);
-    return part(obj, 0, center - BADGE_HEIGHT / 2, STRIP_WIDTH + PILLAR_RADIUS,
-                BADGE_HEIGHT, false, false);
+    return obj;
 }
 
 static void pillar_init(void)
 {
-    body = plain(strip, 0, 0, 1, 1, COLOR_STRIP);
-    lv_obj_set_style_radius(body, PILLAR_RADIUS, 0);
-    part(body, 0, 60, STRIP_WIDTH + PILLAR_RADIUS, 174, false, false);
-    home_marks = plain(strip, 0, 0, 240, 240, COLOR_STRIP);
-    lv_obj_set_style_bg_opa(home_marks, LV_OPA_TRANSP, 0);
-    /* SW3 moves eight native pixels. SW2 stays centred at 210. */
-    top_badge = badge(92);
-    bottom_badge = badge(210);
-    lv_obj_t *sliders = plain(home_marks, 0, 0, 16, 16, 0);
+    top_badge = badge();
+    bottom_badge = badge();
+    sliders = plain(strip, 0, 0, 16, 16, 0);
     lv_obj_set_style_bg_opa(sliders, LV_OPA_TRANSP, 0);
-    part(sliders, 5, 76, 16, 16, true, true);
     for (int i = 0; i < 2; ++i) {
         lv_obj_t *bar = plain(sliders, 0, 3 + i * 8, 16, 2, SCREEN_ON_PLUM);
         lv_obj_set_style_radius(bar, 1, 0);
         lv_obj_t *knob = plain(sliders, 2 + i * 6, 1 + i * 8, 6, 6, SCREEN_FRESH_ENERGY);
         lv_obj_set_style_radius(knob, LV_RADIUS_CIRCLE, 0);
     }
-    lv_obj_t *gear = lv_label_create(home_marks);
-    lv_obj_set_style_text_font(gear, &ICON_FONT, 0);
-    lv_obj_set_style_text_color(gear, lv_color_hex(SCREEN_ON_PLUM), 0);
-    lv_obj_set_style_text_align(gear, LV_TEXT_ALIGN_CENTER, 0);
+    gear = icon(&ICON_FONT, SCREEN_ON_PLUM);
     lv_label_set_text_static(gear, LV_SYMBOL_SETTINGS);
-    int h = lv_font_get_line_height(&ICON_FONT);
-    part(gear, 0, 210 - h / 2, STRIP_WIDTH, h, true, true);
-    qr_mark = lv_label_create(home_marks);
-    lv_obj_set_style_text_font(qr_mark, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(qr_mark, lv_color_hex(SCREEN_FRESH_ENERGY), 0);
+    qr_mark = icon(&lv_font_montserrat_14, SCREEN_FRESH_ENERGY);
     lv_label_set_text_static(qr_mark, "QR");
-    lv_obj_set_style_text_align(qr_mark, LV_TEXT_ALIGN_CENTER, 0);
-    part(qr_mark, 0, 173, STRIP_WIDTH, 19, true, true);
+    top_icon = icon(&ICON_FONT, SCREEN_ON_PLUM);
+    bottom_icon = icon(&ICON_FONT, SCREEN_ON_PLUM);
+    hold_hint = icon(&lv_font_montserrat_14, COLOR_DIM);
+    lv_label_set_text_static(hold_hint, LV_SYMBOL_OK);
+}
+
+static int bottom_height(void)
+{
+    return item_count || qr_offer() ? PAIRED_HEIGHT : BADGE_HEIGHT;
+}
+
+/* Keep the tap action first in reading order when the button roles swap. */
+static int along_edge(int offset)
+{
+    return jetkvm_screen_button_role(s_degrees, JETKVM_SCREEN_BUTTON_SW3) == BUTTON_TOP ? offset : -offset;
+}
+
+static void place_icon(lv_obj_t *label, int center)
+{
+    int height = lv_font_get_line_height(lv_obj_get_style_text_font(label, LV_PART_MAIN));
+    place(label, 0, center - height / 2, STRIP_WIDTH, height, true);
+}
+
+static void layout_badges(void)
+{
+    int top = jetkvm_screen_button_row(s_degrees, BUTTON_TOP);
+    int bottom = jetkvm_screen_button_row(s_degrees, BUTTON_BOTTOM);
+    int height = bottom_height();
+    int tap = bottom + along_edge(qr_offer() ? -11 : item_count ? -9 : 0);
+    int hold = bottom + along_edge(9);
+    place(top_badge, 0, top - BADGE_HEIGHT / 2, STRIP_WIDTH + PILLAR_RADIUS, BADGE_HEIGHT, false);
+    place(bottom_badge, 0, bottom - height / 2, STRIP_WIDTH + PILLAR_RADIUS, height, false);
+    place(sliders, 5, top - 8, 16, 16, true);
+    place_icon(top_icon, top);
+    place_icon(bottom_icon, tap);
+    place_icon(gear, tap);
+    place_icon(hold_hint, hold);
+    place_icon(qr_mark, hold);
 }
 
 /* Places the hold bar beside the held button's icon with `fill_width`
@@ -252,7 +243,9 @@ static void pillar_init(void)
 static void place_track(void)
 {
     int u = (STRIP_WIDTH - TRACK_WIDTH) / 2;
-    int s = jetkvm_screen_pillar_role_row(s_degrees, track_bottom ? BOTTOM_TRACK_Y : TOP_TRACK_Y);
+    int center = jetkvm_screen_button_row(s_degrees, track_bottom ? BUTTON_BOTTOM : BUTTON_TOP);
+    int height = track_bottom ? bottom_height() : BADGE_HEIGHT;
+    int s = center + along_edge(height / 2 + 3) - 1;
     jetkvm_screen_rect_t bar = jetkvm_screen_pillar_rect(s_degrees, u, s, TRACK_WIDTH, 3);
     jetkvm_screen_rect_t done = jetkvm_screen_pillar_rect(s_degrees, u, s, fill_width, 3);
     lv_obj_set_pos(track, bar.x, bar.y);
@@ -263,11 +256,7 @@ static void place_track(void)
 
 static void layout(void)
 {
-    for (unsigned i = 0; i < part_count; i++) {
-        int s = parts[i].role ? jetkvm_screen_pillar_role_row(s_degrees, parts[i].s) : parts[i].s;
-        if (parts[i].role && lv_obj_get_parent(parts[i].obj) == home_marks && s < 139) s += 8;
-        place(parts[i].obj, parts[i].u, s, parts[i].w, parts[i].h, parts[i].upright);
-    }
+    layout_badges();
     place_track();
     jetkvm_screen_edge_t edge = jetkvm_screen_pillar_edge(s_degrees);
     for (unsigned i = 0; i < sizeof(screens) / sizeof(screens[0]); i++) {
@@ -352,28 +341,21 @@ static void changed(lv_event_t *event)
         /* The Set up Wi-Fi confirmation on the Wi-Fi board. */
         hold_accept = objects.obj2;
     }
-    /* Top button: open Control Center on the home screen, end Wi-Fi setup on its
-     * page, otherwise go back. */
-    lv_label_set_text(top_icon, home()              ? LV_SYMBOL_LIST
-                                : wifi_setup_page() ? (s_wifi_setup_stoppable ? LV_SYMBOL_CLOSE : "")
-                                                    : LV_SYMBOL_LEFT);
-    /* Bottom button: open Settings, step down, hold to accept, or scroll. */
-    lv_label_set_text(bottom_icon, home()                           ? LV_SYMBOL_LIST
-                                   : wifi_setup_page() || qr_view() ? ""
-                                   : hold_accept                    ? LV_SYMBOL_OK
-                                                                    : LV_SYMBOL_DOWN);
-    /* In a menu a held bottom button accepts the entry; the small check says so. */
-    lv_label_set_text(hold_hint, item_count ? LV_SYMBOL_OK : "");
-    lv_obj_set_style_text_color(top_icon, lv_color_white(), 0);
-    lv_obj_set_style_text_color(bottom_icon, lv_color_white(), 0);
+    bool shortcuts = home();
+    lv_label_set_text_static(top_icon, wifi_setup_page() ? LV_SYMBOL_CLOSE : LV_SYMBOL_LEFT);
+    lv_label_set_text_static(bottom_icon, hold_accept ? LV_SYMBOL_OK : LV_SYMBOL_DOWN);
     lv_obj_add_flag(track, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_bg_color(top_badge, lv_color_hex(SCREEN_ENERGY_PLUM), 0);
     lv_obj_set_style_bg_color(bottom_badge, lv_color_hex(SCREEN_ENERGY_PLUM), 0);
-    lv_obj_set_flag(home_marks, LV_OBJ_FLAG_HIDDEN, !home());
-    lv_obj_set_flag(body, LV_OBJ_FLAG_HIDDEN, home());
-    lv_obj_set_flag(top_icon, LV_OBJ_FLAG_HIDDEN, home());
-    lv_obj_set_flag(bottom_icon, LV_OBJ_FLAG_HIDDEN, home());
+    lv_obj_set_flag(top_badge, LV_OBJ_FLAG_HIDDEN, wifi_setup_page() && !s_wifi_setup_stoppable);
+    lv_obj_set_flag(bottom_badge, LV_OBJ_FLAG_HIDDEN, wifi_setup_page() || qr_view());
+    lv_obj_set_flag(sliders, LV_OBJ_FLAG_HIDDEN, !shortcuts);
+    lv_obj_set_flag(gear, LV_OBJ_FLAG_HIDDEN, !shortcuts);
+    lv_obj_set_flag(top_icon, LV_OBJ_FLAG_HIDDEN, shortcuts || (wifi_setup_page() && !s_wifi_setup_stoppable));
+    lv_obj_set_flag(bottom_icon, LV_OBJ_FLAG_HIDDEN, shortcuts || wifi_setup_page() || qr_view());
+    lv_obj_set_flag(hold_hint, LV_OBJ_FLAG_HIDDEN, !item_count);
     lv_obj_set_flag(qr_mark, LV_OBJ_FLAG_HIDDEN, !qr_offer());
+    layout_badges();
     if (screen == objects.boot_screen || screen == objects.rebooting_screen) {
         lv_obj_add_flag(strip, LV_OBJ_FLAG_HIDDEN);
     } else {
@@ -417,7 +399,7 @@ static void hide_back_button(lv_obj_t *header)
 
 static void buttons_fit(void)
 {
-    /* Reserve the panel edge beside the buttons for the button strip (see
+    /* Reserve the panel edge beside the buttons for the badges (see
      * layout()) while keeping the generated components, fonts, header and
      * styling. */
     lv_obj_t *all[] = {objects.boot_screen, objects.no_network_screen, objects.home_screen,
@@ -455,16 +437,11 @@ static void buttons_fit(void)
         hide_back_button(headers[i]);
     }
 
-    /* The strip spans the canvas; its parts sit beside the buttons. */
+    /* Only the badges are opaque on this overlay. */
     strip = plain(lv_layer_top(), 0, 0, 240, 240, COLOR_STRIP);
     lv_obj_set_style_bg_opa(strip, LV_OPA_TRANSP, 0);
     lv_obj_add_flag(strip, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     pillar_init();
-    /* One icon per role, laid out as at 0 degrees: Back beside SW3, Down
-     * beside SW2. */
-    top_icon = icon(TOP_ICON_Y, &ICON_FONT, 0xffffff);
-    bottom_icon = icon(BOTTOM_ICON_Y, &ICON_FONT, 0xffffff);
-    hold_hint = icon(HOLD_HINT_Y, &lv_font_montserrat_14, COLOR_DIM);
     track = plain(strip, 0, 0, 1, 1, COLOR_TRACK);
     fill = plain(track, 0, 0, 1, 1, COLOR_ACTIVE);
     track_bottom = true;
@@ -475,9 +452,8 @@ static void buttons_fit(void)
 
 static void badge_feedback(unsigned side, bool active)
 {
-    bool first = jetkvm_screen_pillar_role_row(s_degrees, side == BUTTON_TOP ? TOP_ICON_Y : BOTTOM_ICON_Y) == TOP_ICON_Y;
-    lv_obj_set_style_bg_color(first ? top_badge : bottom_badge,
-                              lv_color_hex(active ? SCREEN_PLUM_MUTED : SCREEN_ENERGY_PLUM), 0);
+    lv_obj_set_style_bg_color(side == BUTTON_TOP ? top_badge : bottom_badge,
+                              lv_color_hex(active ? SCREEN_PLUM_PRESSED : SCREEN_ENERGY_PLUM), 0);
 }
 
 static void buttons_press(unsigned side, unsigned button)
@@ -491,8 +467,6 @@ static void buttons_press(unsigned side, unsigned button)
     /* A press that lights a dark display counts as one that has already acted. */
     press_used = local_display_state(&display) && display.dark;
     local_display_wake();
-    lv_obj_set_style_text_color(side == BUTTON_TOP ? top_icon : bottom_icon,
-                                lv_color_hex(COLOR_ACTIVE), 0);
     badge_feedback(side, true);
     track_bottom = side == BUTTON_BOTTOM;
     fill_width = 2;
@@ -579,8 +553,6 @@ static void buttons_release(void)
     }
     int side = pressed;
     pressed = -1;
-    lv_obj_set_style_text_color(top_icon, lv_color_white(), 0);
-    lv_obj_set_style_text_color(bottom_icon, lv_color_white(), 0);
     badge_feedback(side, false);
     lv_obj_add_flag(track, LV_OBJ_FLAG_HIDDEN);
     if (press_used) {
