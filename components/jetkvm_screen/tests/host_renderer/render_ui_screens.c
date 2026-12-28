@@ -11,6 +11,7 @@
 
 #include "host_ui.h"
 #include "jetkvm_screen_buttons.h"
+#include "jetkvm_screen_orientation.h"
 #include "jetkvm_screen_fit.h"
 #include "jetkvm_screen_home_address.h"
 #include "regulatory.h"
@@ -182,6 +183,30 @@ int main(int argc, char **argv)
         snprintf(name, sizeof(name), "controls-%d", angle);
         jetkvm_screen_buttons_set_rotation(angle);
         if (render_active(argv[1], SCREEN_ID_MENU_ADVANCED_SCREEN, name) != 0) return 1;
+    }
+    for (int angle = 0; angle < 360; angle += 90) {
+        char name[32];
+        snprintf(name, sizeof(name), "controls-hold-%d", angle);
+        jetkvm_screen_buttons_set_rotation(angle);
+        loadScreen(SCREEN_ID_MENU_SCREEN);
+        loadScreen(SCREEN_ID_MENU_ADVANCED_SCREEN);
+        unsigned down = angle < 180 ? 1 : 0;
+        host_ui_press(down);
+        host_ui_keep(350);
+        if (render_active(argv[1], SCREEN_ID_MENU_ADVANCED_SCREEN, name) != 0) return 1;
+        jetkvm_screen_rect_t bar = jetkvm_screen_pillar_rect(angle, 5, angle < 180 ? 194 : 122, 16, 3);
+        int filled = 0;
+        for (int y = bar.y; y < bar.y + bar.h; ++y) {
+            for (int x = bar.x; x < bar.x + bar.w; ++x) {
+                uint16_t pixel = host_ui_framebuffer[y * JETKVM_SCREEN_SOURCE_WIDTH + x];
+                if (pixel == lv_color_to_u16(lv_color_hex(SCREEN_PLUM_INK))) ++filled;
+            }
+        }
+        if (filled < 3 || filled >= bar.w * bar.h || filled % 3 != 0) {
+            fprintf(stderr, "hold bar at %d degrees has %d filled pixels\n", angle, filled);
+            return 1;
+        }
+        host_ui_release(down);
     }
     jetkvm_screen_buttons_set_rotation(0);
     jetkvm_screen_usb_debugging_apply(true, true);

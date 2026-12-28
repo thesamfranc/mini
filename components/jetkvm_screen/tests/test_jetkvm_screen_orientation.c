@@ -76,7 +76,7 @@ static void test_each_step_turns_the_picture_clockwise(void)
 static void test_pillar_parts_stay_beside_the_buttons(void)
 {
     /* Single and paired badges extend beyond the outer edge to square their ends. */
-    const int parts[][4] = {{0, 76, 36, 32}, {0, 186, 36, 48}, {0, 68, 36, 48}, {0, 194, 36, 32}};
+    const int parts[][4] = {{0, 84, 36, 32}, {0, 198, 36, 40}, {0, 80, 36, 40}, {0, 202, 36, 32}};
     for (unsigned a = 0; a < 4; a++) {
         jetkvm_screen_panel_orientation_t o = jetkvm_screen_panel_orientation(angles[a]);
         for (unsigned i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
@@ -98,8 +98,7 @@ static void test_pillar_parts_stay_beside_the_buttons(void)
             }
             /* The visible part is the same size at every angle. */
             int expected_columns = part[2] < 26 ? part[2] : 26;
-            int expected_rows = part[1] + part[3] <= 240 ? part[3] : 240 - part[1];
-            assert(visible == expected_columns * expected_rows);
+            assert(visible == expected_columns * part[3]);
         }
     }
 }
@@ -154,8 +153,8 @@ static void test_roles_follow_the_reader(void)
         assert(sw3 == sw3_role[a] && sw2 != sw3);
 
         /* The physical buttons on the canvas: next to their icon slots. */
-        jetkvm_screen_rect_t at_sw3 = jetkvm_screen_pillar_rect(d, 0, 79, 26, 26);
-        jetkvm_screen_rect_t at_sw2 = jetkvm_screen_pillar_rect(d, 0, 197, 26, 26);
+        jetkvm_screen_rect_t at_sw3 = jetkvm_screen_pillar_rect(d, 0, jetkvm_screen_button_row(d, sw3) - 13, 26, 26);
+        jetkvm_screen_rect_t at_sw2 = jetkvm_screen_pillar_rect(d, 0, jetkvm_screen_button_row(d, sw2) - 13, 26, 26);
         jetkvm_screen_rect_t back = sw3 == JETKVM_SCREEN_ROLE_BACK ? at_sw3 : at_sw2;
         jetkvm_screen_rect_t down = sw3 == JETKVM_SCREEN_ROLE_BACK ? at_sw2 : at_sw3;
         jetkvm_screen_edge_t edge = jetkvm_screen_pillar_edge(d);
@@ -165,8 +164,8 @@ static void test_roles_follow_the_reader(void)
             assert(back.x < down.x);
         }
 
-        assert(jetkvm_screen_button_row(d, sw3) == 92);
-        assert(jetkvm_screen_button_row(d, sw2) == 210);
+        assert(jetkvm_screen_button_row(d, sw3) == 100);
+        assert(jetkvm_screen_button_row(d, sw2) == 218);
     }
 }
 

@@ -9,6 +9,7 @@
 #define SCREEN_PLUM_MUTED 0xc3aaba
 #define SCREEN_ON_PLUM 0xeadde5
 #define SCREEN_TILE 0x2b081e
+#define SCREEN_TOGGLE_OFF 0x808080
 #define SCREEN_DISABLED 0xa39ba1
 #define SCREEN_WARNING 0xffbf9f
 #define SCREEN_ERROR 0xff7569

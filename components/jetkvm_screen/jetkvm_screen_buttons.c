@@ -64,7 +64,7 @@ static const char *TAG = "screen_buttons";
 #define TRACK_WIDTH 16
 #define PILLAR_RADIUS 10
 #define BADGE_HEIGHT 32
-#define PAIRED_HEIGHT 48
+#define PAIRED_HEIGHT 40
 #define HOME_LOGO_MARK_WIDTH 32
 #define COLOR_STRIP SCREEN_TILE
 #define COLOR_DIM SCREEN_PLUM_MUTED
@@ -226,8 +226,12 @@ static void layout_badges(void)
     int top = jetkvm_screen_button_row(s_degrees, BUTTON_TOP);
     int bottom = jetkvm_screen_button_row(s_degrees, BUTTON_BOTTOM);
     int height = bottom_height();
-    int tap = bottom + along_edge(qr_offer() ? -11 : item_count ? -9 : 0);
-    int hold = bottom + along_edge(9);
+    int pair_center = bottom;
+    if (qr_offer() && (s_degrees == 90 || s_degrees == 270)) {
+        pair_center -= along_edge(2);
+    }
+    int tap = pair_center - along_edge(height == PAIRED_HEIGHT ? 9 : 0);
+    int hold = pair_center + along_edge(9);
     place(top_badge, 0, top - BADGE_HEIGHT / 2, STRIP_WIDTH + PILLAR_RADIUS, BADGE_HEIGHT, false);
     place(bottom_badge, 0, bottom - height / 2, STRIP_WIDTH + PILLAR_RADIUS, height, false);
     place(sliders, 5, top - 8, 16, 16, true);
@@ -238,14 +242,15 @@ static void layout_badges(void)
     place_icon(qr_mark, hold);
 }
 
-/* Places the hold bar beside the held button's icon with `fill_width`
+/* Places the hold bar between badges beside the held button with `fill_width`
  * filled from its inner end toward the button. */
 static void place_track(void)
 {
     int u = (STRIP_WIDTH - TRACK_WIDTH) / 2;
     int center = jetkvm_screen_button_row(s_degrees, track_bottom ? BUTTON_BOTTOM : BUTTON_TOP);
     int height = track_bottom ? bottom_height() : BADGE_HEIGHT;
-    int s = center + along_edge(height / 2 + 3) - 1;
+    int offset = height / 2 + 3;
+    int s = center + along_edge(track_bottom ? -offset : offset) - 1;
     jetkvm_screen_rect_t bar = jetkvm_screen_pillar_rect(s_degrees, u, s, TRACK_WIDTH, 3);
     jetkvm_screen_rect_t done = jetkvm_screen_pillar_rect(s_degrees, u, s, fill_width, 3);
     lv_obj_set_pos(track, bar.x, bar.y);
