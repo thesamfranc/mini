@@ -14,8 +14,8 @@ typedef struct {
     uint8_t data[MOCK_CAPACITY];
 } mock_blob_t;
 
-static mock_blob_t s_committed[2];
-static mock_blob_t s_staged[2];
+static mock_blob_t s_committed[MOCK_USB_SLOT_COUNT];
+static mock_blob_t s_staged[MOCK_USB_SLOT_COUNT];
 static bool s_namespace_exists;
 static bool s_handle_open;
 static nvs_open_mode_t s_open_mode;
@@ -40,6 +40,12 @@ static int key_to_slot(const char *key)
     }
     if (key && strcmp(key, "cfg_b") == 0) {
         return MOCK_USB_SLOT_B;
+    }
+    if (key && strcmp(key, "ptr_a") == 0) {
+        return MOCK_USB_POINTER_A;
+    }
+    if (key && strcmp(key, "ptr_b") == 0) {
+        return MOCK_USB_POINTER_B;
     }
     return -1;
 }
@@ -96,7 +102,7 @@ void mock_nvs_corrupt_after_next_commit(size_t offset, uint8_t xor_mask)
 void mock_nvs_corrupt_committed(mock_usb_slot_t slot, size_t offset,
                                 uint8_t xor_mask)
 {
-    assert(slot == MOCK_USB_SLOT_A || slot == MOCK_USB_SLOT_B);
+    assert((unsigned)slot < MOCK_USB_SLOT_COUNT);
     assert(s_committed[slot].present);
     assert(offset < s_committed[slot].size);
     s_committed[slot].data[offset] ^= xor_mask;
@@ -105,7 +111,7 @@ void mock_nvs_corrupt_committed(mock_usb_slot_t slot, size_t offset,
 void mock_nvs_replace_committed(mock_usb_slot_t slot, const void *data,
                                 size_t size)
 {
-    assert(slot == MOCK_USB_SLOT_A || slot == MOCK_USB_SLOT_B);
+    assert((unsigned)slot < MOCK_USB_SLOT_COUNT);
     assert(data || size == 0U);
     assert(size <= MOCK_CAPACITY);
     s_namespace_exists = true;
@@ -118,25 +124,25 @@ void mock_nvs_replace_committed(mock_usb_slot_t slot, const void *data,
 
 void mock_nvs_remove_committed(mock_usb_slot_t slot)
 {
-    assert(slot == MOCK_USB_SLOT_A || slot == MOCK_USB_SLOT_B);
+    assert((unsigned)slot < MOCK_USB_SLOT_COUNT);
     memset(&s_committed[slot], 0, sizeof(s_committed[slot]));
 }
 
 const uint8_t *mock_nvs_committed_data(mock_usb_slot_t slot)
 {
-    assert(slot == MOCK_USB_SLOT_A || slot == MOCK_USB_SLOT_B);
+    assert((unsigned)slot < MOCK_USB_SLOT_COUNT);
     return s_committed[slot].data;
 }
 
 size_t mock_nvs_committed_size(mock_usb_slot_t slot)
 {
-    assert(slot == MOCK_USB_SLOT_A || slot == MOCK_USB_SLOT_B);
+    assert((unsigned)slot < MOCK_USB_SLOT_COUNT);
     return s_committed[slot].size;
 }
 
 bool mock_nvs_committed_present(mock_usb_slot_t slot)
 {
-    assert(slot == MOCK_USB_SLOT_A || slot == MOCK_USB_SLOT_B);
+    assert((unsigned)slot < MOCK_USB_SLOT_COUNT);
     return s_committed[slot].present;
 }
 
@@ -268,7 +274,7 @@ esp_err_t nvs_commit(nvs_handle_t handle)
         s_fail_commit = false;
         return ESP_FAIL;
     }
-    for (size_t slot = 0U; slot < 2U; ++slot) {
+    for (size_t slot = 0U; slot < MOCK_USB_SLOT_COUNT; ++slot) {
         if (s_staged[slot].present) {
             s_committed[slot] = s_staged[slot];
         }

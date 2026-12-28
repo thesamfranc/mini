@@ -18,7 +18,17 @@
 /* Record version 2. Version 1 records stay readable; see
  * usb_config_nvs_record_v1_t. The microphone and camera bytes were reserved
  * and zero before those functions, so a record from that firmware loads with
- * both off, and that firmware still loads a record with both off. */
+ * both off, and that firmware still loads a record with both off.
+ *
+ * Keep the enable flag boolean for rollback. Each slot has a separate
+ * pointer preference bound to its generation and record checksum. */
+typedef struct {
+    uint32_t generation;
+    uint32_t config_crc;
+    uint32_t type;
+    uint32_t crc;
+} pointer_record_t;
+
 typedef struct {
     uint32_t magic;
     uint16_t record_version;
@@ -87,13 +97,19 @@ _Static_assert(offsetof(usb_config_nvs_record_v1_t, keyboard) == 116U &&
                    offsetof(usb_config_nvs_record_v1_t, crc32) == 124U,
                "USB configuration record version 1 ABI changed");
 
+static bool record_flag_valid(uint8_t value)
+{
+    return value == 0U || value == 1U;
+}
+
 /* Convert a version 1 record to a version 2 record with the default
  * configuration string and the microphone and camera off. The CRC field is
  * not used after this. */
 static esp_err_t record_from_v1(const usb_config_nvs_record_v1_t *v1,
                                 usb_config_nvs_record_t *record)
 {
-    if (v1->reserved[0] != 0U || v1->reserved[1] != 0U) {
+    if (v1->reserved[0] != 0U || v1->reserved[1] != 0U ||
+        !record_flag_valid(v1->absolute_mouse)) {
         return ESP_ERR_INVALID_STATE;
     }
     memset(record, 0, sizeof(*record));
@@ -141,11 +157,6 @@ static uint32_t record_crc32(const void *data, size_t size)
     return ~crc;
 }
 
-static bool record_flag_valid(uint8_t value)
-{
-    return value == 0U || value == 1U;
-}
-
 static void record_to_config(const usb_config_nvs_record_t *record,
                              jetkvm_usb_config_t *config)
 {
@@ -162,6 +173,7 @@ static void record_to_config(const usb_config_nvs_record_t *record,
            sizeof(config->configuration));
     config->keyboard = record->keyboard == 1U;
     config->absolute_mouse = record->absolute_mouse == 1U;
+    config->pointer_type = JETKVM_USB_CONFIG_POINTER_MOUSE;
     config->relative_mouse = record->relative_mouse == 1U;
     config->mass_storage = record->mass_storage == 1U;
     config->serial_console = record->serial_console == 1U;
@@ -273,6 +285,26 @@ static void config_to_record(const jetkvm_usb_config_t *config,
                                  offsetof(usb_config_nvs_record_t, crc32));
 }
 
+static const char *pointer_key(const char *slot)
+{
+    return strcmp(slot, USB_CONFIG_NVS_SLOT_A_KEY) == 0 ? "ptr_a" : "ptr_b";
+}
+
+static void load_pointer(nvs_handle_t handle, const char *key,
+                         slot_result_t *slot)
+{
+    pointer_record_t pointer;
+    size_t size = sizeof(pointer);
+    if (nvs_get_blob(handle, pointer_key(key), &pointer, &size) == ESP_OK &&
+        size == sizeof(pointer) &&
+        pointer.generation == slot->record.generation &&
+        pointer.config_crc == slot->record.crc32 &&
+        pointer.type < JETKVM_USB_CONFIG_POINTER_COUNT &&
+        pointer.crc == record_crc32(&pointer, offsetof(pointer_record_t, crc))) {
+        slot->config.pointer_type = (jetkvm_usb_config_pointer_t)pointer.type;
+    }
+}
+
 static slot_result_t read_slot(nvs_handle_t handle, const char *key)
 {
     slot_result_t result = {
@@ -328,6 +360,9 @@ static slot_result_t read_slot(nvs_handle_t handle, const char *key)
     if (err != ESP_OK) {
         result.error = err;
         return result;
+    }
+    if (record_size == sizeof(usb_config_nvs_record_t)) {
+        load_pointer(handle, key, &result);
     }
     result.valid = true;
     result.error = ESP_OK;
@@ -428,6 +463,11 @@ esp_err_t jetkvm_usb_config_save(
     uint32_t next_generation =
         jetkvm_usb_config_generation_next(state->generation);
 
+    /* A legacy writer increments by one. A power cut after writing the
+     * preference must not attach it to a legacy retry in this same slot. */
+    if (config->pointer_type != JETKVM_USB_CONFIG_POINTER_MOUSE) {
+        next_generation = jetkvm_usb_config_generation_next(next_generation);
+    }
     usb_config_nvs_record_t record;
     config_to_record(config, next_generation, &record);
 
@@ -436,7 +476,21 @@ esp_err_t jetkvm_usb_config_save(
     if (err != ESP_OK) {
         return err;
     }
-    err = nvs_set_blob(handle, target_key, &record, sizeof(record));
+    const char *key = pointer_key(target_key);
+    size_t size = 0;
+    if (config->pointer_type != JETKVM_USB_CONFIG_POINTER_MOUSE ||
+        nvs_get_blob(handle, key, NULL, &size) != ESP_ERR_NVS_NOT_FOUND) {
+        pointer_record_t pointer = {
+            .generation = next_generation,
+            .config_crc = record.crc32,
+            .type = config->pointer_type,
+        };
+        pointer.crc = record_crc32(&pointer, offsetof(pointer_record_t, crc));
+        err = nvs_set_blob(handle, key, &pointer, sizeof(pointer));
+    }
+    if (err == ESP_OK) {
+        err = nvs_set_blob(handle, target_key, &record, sizeof(record));
+    }
     if (err == ESP_OK) {
         err = nvs_commit(handle);
     }

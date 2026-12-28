@@ -7,6 +7,9 @@
 typedef enum {
     MOCK_USB_SLOT_A = 0,
     MOCK_USB_SLOT_B = 1,
+    MOCK_USB_POINTER_A,
+    MOCK_USB_POINTER_B,
+    MOCK_USB_SLOT_COUNT,
 } mock_usb_slot_t;
 
 void mock_nvs_reset(void);

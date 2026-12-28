@@ -203,6 +203,12 @@ bool rpc_set_usb_devices(const jetkvm_control_context_t *context,
 bool rpc_set_usb_device_state(const jetkvm_control_context_t *context,
                               const cJSON *params,
                               rpc_dispatch_result_t *dispatch);
+bool rpc_get_usb_pointer_type(const jetkvm_control_context_t *context,
+                              const cJSON *params,
+                              rpc_dispatch_result_t *dispatch);
+bool rpc_set_usb_pointer_type(const jetkvm_control_context_t *context,
+                              const cJSON *params,
+                              rpc_dispatch_result_t *dispatch);
 bool rpc_get_usb_devices(const jetkvm_control_context_t *context,
                          const cJSON *params,
                          rpc_dispatch_result_t *dispatch);
@@ -403,6 +409,9 @@ bool rpc_guest_clipboard_set(const jetkvm_control_context_t *context,
                              rpc_dispatch_result_t *dispatch);
 bool rpc_guest_file_drop(const jetkvm_control_context_t *context,
                          const cJSON *params, rpc_dispatch_result_t *dispatch);
+bool rpc_set_video_schedule(const jetkvm_control_context_t *context,
+                            const cJSON *params,
+                            rpc_dispatch_result_t *dispatch);
 bool rpc_guest_update_start(const jetkvm_control_context_t *context,
                             const cJSON *params,
                             rpc_dispatch_result_t *dispatch);

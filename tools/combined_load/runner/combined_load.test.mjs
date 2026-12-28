@@ -12,7 +12,7 @@ import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { FIRMWARE_INPUTS, benchBuildArguments, benchVersion, outputInCheckout } from './build.mjs';
 import { beepClock, beepDelayMs, beepDetector, levelBetween, pageSound, playsTrack, toneFinder } from './audio.mjs';
-import { CHANGE_FINISH_SECONDS, SETTLE_CAP_SECONDS, SETTLE_CONFIRM_SECONDS, allOff, drive, overHttp, settledAt, until, validateList, withoutVariables } from './driver.mjs';
+import { CHANGE_FINISH_SECONDS, SETTLE_CAP_SECONDS, SETTLE_CONFIRM_SECONDS, allOff, drive, notTestedIn, overHttp, settledAt, until, validateList, withoutVariables } from './driver.mjs';
 import { httpsCalls, httpsSwitch } from './https.mjs';
 import { EXIT, changeLine, expand, finishSeconds, judge, readJsonc, report, secondsNotNormal, toolVersion, toolVersionNotes, validateCriteria, validateKnown } from './judge.mjs';
 import { MOUNTS, RELEASES_URL, VARIABLES, adopt, checkSenderType, mediumOnHost, noisePictureOn, otherMode, parseSize, readFirmware, senderOverride, senderToInstall, serve, updateCheckSwitch } from './switches.mjs';
@@ -1646,6 +1646,42 @@ test('the tailscale switch joins with the key of its file, moves the page to the
   assert.equal(at, 'https://192.0.2.100/');
 });
 
+test('without a key file, tailscale is available only on a Mini that is in a tailnet, and the switch sends no authKey, which would erase the stored one', async () => {
+  const sent = [];
+  let loggedIn = true;
+  let at = 'http://192.0.2.100/';
+  const rpc = async (method, params) => {
+    if (method === 'setTailscaleConfig') sent.push(params);
+    return method === 'getTailscaleStatus' ? { loggedIn, running: true, self: { tailscaleIPs: ['100.64.0.7'] } } : null;
+  };
+  const sw = tailscaleSwitch({ page: { url: () => at, goto: async url => { at = url; } }, url: at, rpc, path: async () => 'direct' });
+  assert.equal(await sw.available(), true);
+  await sw.prepare();
+  await sw.on();
+  assert.equal(at, 'http://100.64.0.7/');
+  await sw.off();
+  assert.deepEqual(sent, [{ enabled: true }, { enabled: false }]);
+  loggedIn = false;
+  assert.equal(await sw.available(), false);
+  assert.equal(await tailscaleSwitch({ rpc, keyFile: '/key' }).available(), true);
+  assert.equal(await tailscaleSwitch({ rpc: async () => { throw new Error('Method not found'); } }).available(), false);
+});
+
+test('a feature that is only in left-out states is not tested either', () => {
+  const planned = [{ state: { video: true, mqtt: true, cloud: true } }, { state: { video: true, hid: true } }];
+  const list = withoutVariables(planned, ['mqtt']);
+  assert.deepEqual(notTestedIn(planned, list, [{ variable: 'mqtt', reason: '--without' }, { variable: 'ota', reason: '--without' }]),
+    [{ variable: 'mqtt', reason: '--without' }, { variable: 'cloud', reason: 'its states are left out too' }]);
+});
+
+test('the report ends with the features that the run left out and the reasons', () => {
+  const rows = recording(5, { video: true });
+  const last = notTested => report(judge([{ run: { list: 'short', notTested } }, ...rows], rules(VIDEO)), T0).split('\n').slice(-2);
+  assert.deepEqual(last([{ variable: 'tailscale', reason: 'no key' }, { variable: 'upload', reason: '--without' }]),
+    ['PASS', 'Not tested: tailscale (no key), upload (--without)']);
+  assert.equal(last([])[1], 'PASS');
+});
+
 test('an adoption has its time once, from the request for the Mini\'s /adopt page to the name page, and a second adoption has its own', () => {
   const criteria = rules({ while: { cloud: true }, measure: 'adoptMs', max: 2000 });
   const rows = adoptions => recording(20, second => ({ video: true, cloud: (second >= 2 && second < 10) || second >= 12 })).map((row, second) => {
@@ -2248,9 +2284,10 @@ test('no state change in lists.jsonc moves the page under a load that runs in th
   }
 });
 
-test('lists.jsonc defines short and full, with HTTPS folded into both', () => {
+test('lists.jsonc defines short and full, with HTTPS folded into both, and vpnUpload, with an upload beside each VPN', () => {
   const lists = readJsonc(path.join(here, '..', 'lists.jsonc'));
-  assert.deepEqual(Object.keys(lists).sort(), ['full', 'short']);
+  assert.deepEqual(Object.keys(lists).sort(), ['full', 'short', 'vpnUpload']);
+  for (const vpn of ['tailscale', 'wireguard']) assert.ok(lists.vpnUpload.some(({ state }) => state[vpn] && state.upload), vpn);
 
   assert.equal(lists.short.some(step => step.state.ota), false);
   assert.ok(lists.short.some(step => !step.state.https));
@@ -2263,7 +2300,7 @@ test('lists.jsonc defines short and full, with HTTPS folded into both', () => {
     if (state.audio) assert.deepEqual(on.filter(name => MOUNTS.includes(name) || name === 'ota'), []);
     assert.ok(MOUNTS.filter(name => state[name]).length <= 1, 'one mount at a time');
   }
-  for (const { state } of [...lists.short, ...lists.full]) assert.ok(!state.tailscale || !state.wireguard, 'one VPN at a time');
+  for (const { state } of Object.values(lists).flat()) assert.ok(!state.tailscale || !state.wireguard, 'one VPN at a time');
 
   const firstHttps = lists.full.findIndex(step => step.state.https);
   assert.ok(firstHttps > 0);
@@ -2663,18 +2700,20 @@ test('the cloud\'s certificate names its address, and the test CA vouches for it
   assert.equal(new X509Certificate(serverCertificate(new URL('http://[2001:db8::7]:8791/').hostname).cert).checkIP('2001:db8::7'), '2001:db8::7');
 });
 
-async function selfSignedServer(san = 'DNS:jetkvm.local,IP:127.0.0.1') {
+async function selfSignedServer(t, san = 'DNS:jetkvm.local,IP:127.0.0.1') {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'combined-load-test-'));
   try {
     const made = spawnSync('openssl', ['req', '-new', '-x509', '-noenc', '-days', '2', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
       '-keyout', path.join(directory, 'key.pem'), '-out', path.join(directory, 'cert.pem'), '-subj', '/CN=jetkvm.local/O=JetKVM',
       '-addext', 'basicConstraints=critical,CA:FALSE', '-addext', 'keyUsage=digitalSignature',
+      '-addext', 'subjectKeyIdentifier=none', '-addext', 'authorityKeyIdentifier=none',
       '-addext', `subjectAltName=${san}`], { stdio: ['ignore', 'ignore', 'pipe'] });
     assert.equal(made.status, 0, String(made.stderr));
     const server = https.createServer({ key: fs.readFileSync(path.join(directory, 'key.pem')), cert: fs.readFileSync(path.join(directory, 'cert.pem')) },
       (request, response) => response.end('{}'));
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    return { url: `https://127.0.0.1:${server.address().port}/`, port: server.address().port, close: () => server.close() };
+    t.after(() => server.close());
+    return { url: `https://127.0.0.1:${server.address().port}/`, port: server.address().port };
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -2683,15 +2722,10 @@ async function selfSignedServer(san = 'DNS:jetkvm.local,IP:127.0.0.1') {
 test('trustCertificateOf: the tool\'s requests accept the one self-signed certificate of an https address, for the address that it names',
   { skip: typeof tls.setDefaultCACertificates !== 'function' && 'this Node.js has no tls.setDefaultCACertificates' }, async t => {
     const before = tls.getCACertificates('default');
-    const mini = await selfSignedServer();
-    const other = await selfSignedServer();
-    const foreign = await selfSignedServer('DNS:jetkvm.local,DNS:os-services.jetkvm.com,IP:127.0.0.1');
-    t.after(() => {
-      tls.setDefaultCACertificates(before);
-      mini.close();
-      other.close();
-      foreign.close();
-    });
+    t.after(() => tls.setDefaultCACertificates(before));
+    const mini = await selfSignedServer(t);
+    const other = await selfSignedServer(t);
+    const foreign = await selfSignedServer(t, 'DNS:jetkvm.local,DNS:os-services.jetkvm.com,IP:127.0.0.1');
     const fetched = address => fetch(address, { headers: { Connection: 'close' } }).then(response => response.status, error => error.cause?.code ?? error.message);
     const got = address => new Promise(resolve => {
       https.get(address, { agent: false }, response => { response.resume(); resolve(response.statusCode); }).on('error', error => resolve(error.code));
@@ -2708,6 +2742,24 @@ test('trustCertificateOf: the tool\'s requests accept the one self-signed certif
     assert.equal(await got(mini.url), 200);
     assert.equal(await fetched(other.url), 'DEPTH_ZERO_SELF_SIGNED_CERT');
     assert.equal(await got(`https://localhost:${mini.port}/`), 'ERR_TLS_CERT_ALTNAME_INVALID');
+  });
+
+test('trustCertificateOf: each new certificate of the Mini replaces the one before, which has the same names',
+  { skip: typeof tls.setDefaultCACertificates !== 'function' && 'this Node.js has no tls.setDefaultCACertificates' }, async t => {
+    const before = tls.getCACertificates('default');
+    t.after(() => tls.setDefaultCACertificates(before));
+    const servers = [];
+    while (servers.length < 8) servers.push(await selfSignedServer(t));
+    const got = address => new Promise(resolve => {
+      https.get(address, { agent: false }, response => { response.resume(); resolve(response.statusCode); }).on('error', error => resolve(error.code));
+    });
+    const answers = [];
+    for (const server of servers) {
+      await trustCertificateOf(server.url);
+      answers.push(await got(server.url));
+    }
+    assert.deepEqual(answers, servers.map(() => 200));
+    assert.equal(await got(servers[0].url), 'DEPTH_ZERO_SELF_SIGNED_CERT');
   });
 
 const freePort = () => new Promise((resolve, reject) => {
@@ -5760,6 +5812,7 @@ test('the build has the bench file\'s board, setup code and cloud key URL, USB d
     { BOARD: 'ethernet', WIFI_SETUP_LOG_CODE: '0', MOCK_CLOUD_JWKS_URL: 'https://192.168.1.102:8791/oidc/jwks', USB_DEBUGGING: '1', MEMORY_OWNERS: '1', VIDEO_TUNING: '1' });
   assert.equal(benchBuildArguments(ethernet, true).MOCK_CLOUD_JWKS_URL, 'http://192.168.1.102:8791/oidc/jwks');
   assert.equal(benchBuildArguments(ethernet, false, false).USB_DEBUGGING, '0');
+  assert.equal(benchBuildArguments(ethernet, false, true, false).MEMORY_OWNERS, '0');
   assert.deepEqual(benchBuildArguments({ JETKVM_SKU: 'jetkvm-mini-wireless', JETKVM_WIFI_SSID: 'bench' }, false),
     { BOARD: 'wifi', WIFI_SETUP_LOG_CODE: '1', MOCK_CLOUD_JWKS_URL: '', USB_DEBUGGING: '1', MEMORY_OWNERS: '1', VIDEO_TUNING: '1' });
   assert.throws(() => benchBuildArguments({ JETKVM_SKU: 'jetkvm' }, false), /JETKVM_SKU "jetkvm"/);
