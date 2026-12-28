@@ -60,9 +60,9 @@ void jetkvm_screen_controls_init(void)
     lv_obj_remove_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
     tile(jetkvm_screen_local_access_entry(), LV_SYMBOL_EYE_OPEN, "Local Access", "Hold 5s to restore", SCREEN_WARNING);
 #if JETKVM_BOARD_WIFI
-    tile(jetkvm_screen_access_point_entry(), LV_SYMBOL_WIFI, "Hotspot Mode", "Hold to toggle", SCREEN_DISABLED);
+    tile(jetkvm_screen_access_point_entry(), LV_SYMBOL_WIFI, "Hotspot Mode", "Hold to toggle", SCREEN_TOGGLE_OFF);
 #endif
-    tile(objects.menu_btn_advanced_usb_emulation, LV_SYMBOL_USB, "USB Debugging", "Hold to toggle + reboot", SCREEN_DISABLED);
+    tile(objects.menu_btn_advanced_usb_emulation, LV_SYMBOL_USB, "USB Debugging", "Hold to toggle + reboot", SCREEN_TOGGLE_OFF);
     tile(objects.menu_btn_advanced_reboot, LV_SYMBOL_REFRESH, "Reboot Device", "Hold to restart", SCREEN_ON_PLUM);
     tile(objects.menu_btn_advanced_reset_config, LV_SYMBOL_TRASH, "Reset Config", "Hold 10s to erase", SCREEN_ERROR);
     for (unsigned i = 0; i < count; ++i) {
@@ -99,7 +99,7 @@ void jetkvm_screen_controls_toggle(lv_obj_t *button, bool enabled, bool pending)
     lv_obj_set_state(button, LV_STATE_USER_3, enabled);
     if (!grid) return;
     lv_obj_t *icon = lv_obj_get_child(button, 0);
-    lv_obj_set_style_text_color(icon, lv_color_hex(enabled ? SCREEN_FRESH_ENERGY : SCREEN_DISABLED), 0);
+    lv_obj_set_style_text_color(icon, lv_color_hex(enabled ? SCREEN_FRESH_ENERGY : SCREEN_TOGGLE_OFF), 0);
     lv_obj_set_style_border_width(icon, 2, 0);
     lv_obj_set_style_border_opa(icon, enabled ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_side(icon, LV_BORDER_SIDE_BOTTOM, 0);

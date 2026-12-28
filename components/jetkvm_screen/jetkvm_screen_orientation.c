@@ -67,5 +67,5 @@ jetkvm_screen_button_role_t jetkvm_screen_button_role(uint16_t degrees, jetkvm_s
 
 int jetkvm_screen_button_row(uint16_t degrees, jetkvm_screen_button_role_t role)
 {
-    return jetkvm_screen_button_role(degrees, JETKVM_SCREEN_BUTTON_SW3) == role ? 92 : 210;
+    return jetkvm_screen_button_role(degrees, JETKVM_SCREEN_BUTTON_SW3) == role ? 100 : 218;
 }
