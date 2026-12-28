@@ -137,7 +137,6 @@ export class PictureSchedule {
     return true;
   }
 
-  /** Takes the arrival of a picture. Returns a shift when the sender must skip one. */
   picture(arrival: number): number | undefined {
     const position = (arrival - this.#base) / this.#periodMs;
     this.#phases.push(fraction(position));
@@ -167,7 +166,6 @@ export class PictureSchedule {
     return now >= this.#stepAt;
   }
 
-  /** Returns the shift that moves the arrivals to their place before the deadline. */
   step(now: number): number | undefined {
     const phases = this.#phases;
     let shift: number | undefined;
@@ -197,7 +195,6 @@ async function measureTicks(signal: AbortSignal): Promise<number[]> {
 const pollMs = 4;
 const otherScreenMs = 5000;
 
-/** Keeps the schedule until signal aborts. Runs only while the page is visible. */
 export async function keepPictureSchedule(
   receiver: RTCRtpReceiver,
   steer: (periodUs: number, shiftUs: number) => void,

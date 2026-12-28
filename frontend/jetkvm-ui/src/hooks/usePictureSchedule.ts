@@ -15,7 +15,6 @@ const replyTimeoutMs = 1000;
 
 const platform = isMac() ? "mac" : isWindows() ? "windows" : "other";
 
-/** Steers when OS Services captures, so that the pictures fit this screen. */
 export default function usePictureSchedule() {
   const { send } = useJsonRpc();
   const peerConnection = useRTCStore(state => state.peerConnection);
