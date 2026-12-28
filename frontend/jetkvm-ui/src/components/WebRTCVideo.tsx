@@ -26,6 +26,7 @@ import {
 import { isOnDevice } from "@/main";
 import notifications from "@/notifications";
 import { isMac, isWindows } from "@/utils";
+import { isWholeMultiple } from "@/utils/wholeMultiple";
 import Actionbar from "@components/ActionBar";
 import AgentVideoOverlay from "@components/AgentVideoOverlay";
 import DiagnosisCard from "@components/DiagnosisCard";
@@ -69,6 +70,7 @@ import useKeyboard from "@hooks/useKeyboard";
 import useKeyboardLayout from "@hooks/useKeyboardLayout";
 import useMouse, { type MouseMotion } from "@hooks/useMouse";
 import usePhoneLayout from "@hooks/usePhoneLayout";
+import usePictureSchedule from "@hooks/usePictureSchedule";
 import useTypeByCharacter from "@hooks/useTypeByCharacter";
 import { m } from "@localizations/messages.js";
 
@@ -698,6 +700,8 @@ export default function WebRTCVideo({
     }
   }, []);
 
+  usePictureSchedule();
+
   const addStreamToVideoElm = useCallback(
     (mediaStream: MediaStream) => {
       if (!videoElm.current) return;
@@ -1179,6 +1183,9 @@ export default function WebRTCVideo({
       style.height = videoHeight / devicePixelRatio;
       style.maxHeight = "100%";
     }
+    const video = { width: videoWidth, height: videoHeight };
+    const box = { width: videoClientWidth, height: videoClientHeight };
+    if (isWholeMultiple(video, box, devicePixelRatio)) style.imageRendering = "pixelated";
     return style;
   }, [
     videoSaturation,
@@ -1187,6 +1194,8 @@ export default function WebRTCVideo({
     videoScaling,
     videoWidth,
     videoHeight,
+    videoClientWidth,
+    videoClientHeight,
     devicePixelRatio,
   ]);
 
@@ -1359,11 +1368,14 @@ export default function WebRTCVideo({
           </div>
         </div>
       </div>
-      {!embedded && !settings.hideStatusBar && !(isPhone && isVirtualKeyboardEnabled) && (
-        <div className="row-start-3">
-          <InfoBar deviceName={deviceName} />
-        </div>
-      )}
+      {!embedded &&
+        !settings.hideStatusBar &&
+        !isFullscreen &&
+        !(isPhone && isVirtualKeyboardEnabled) && (
+          <div className="row-start-3">
+            <InfoBar deviceName={deviceName} />
+          </div>
+        )}
     </div>
   );
 }

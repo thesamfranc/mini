@@ -178,9 +178,16 @@ export interface MouseMove {
 
 export type MouseMode = "absolute" | "relative";
 
+export type PointerType = "mouse" | "pen" | "touch";
+
+export type PointerArea = "video" | "picture";
+
 export interface MouseState {
   mice: Record<MouseMode, boolean>;
   setMice: (mice: Record<MouseMode, boolean>) => void;
+  /** Null on firmware without pointer types. */
+  pointerType: PointerType | null;
+  setPointerType: (type: PointerType | null) => void;
   mouseX: number;
   mouseY: number;
   mouseMove?: MouseMove;
@@ -191,6 +198,8 @@ export interface MouseState {
 export const useMouseStore = create<MouseState>(set => ({
   mice: { absolute: true, relative: true },
   setMice: mice => set({ mice }),
+  pointerType: null,
+  setPointerType: pointerType => set({ pointerType }),
   mouseX: 0,
   mouseY: 0,
   setMouseMove: move => set({ mouseMove: move }),
@@ -236,6 +245,8 @@ export interface OsServicesStatus {
   // The sender registered its video service; without it the video setting
   // has nothing to act on.
   videoRegistered: boolean;
+  // The shown stream follows setVideoSchedule.
+  videoSchedule?: boolean;
   // Why the sender's video service faulted, while it is faulted.
   videoError?: string;
   clipboard: boolean;
@@ -437,6 +448,9 @@ export interface SettingsState {
   backlightSettings: BacklightSettings;
   setBacklightSettings: (settings: BacklightSettings) => void;
 
+  pointerArea: PointerArea;
+  setPointerArea: (area: PointerArea) => void;
+
   scrollThrottling: number;
   setScrollThrottling: (value: number) => void;
 
@@ -502,6 +516,9 @@ export const useSettingsStore = create(
         off_after: 50000,
       },
       setBacklightSettings: (settings: BacklightSettings) => set({ backlightSettings: settings }),
+
+      pointerArea: "video",
+      setPointerArea: (area: PointerArea) => set({ pointerArea: area }),
 
       scrollThrottling: 0,
       setScrollThrottling: (value: number) => set({ scrollThrottling: value }),
@@ -965,6 +982,7 @@ export interface IPv6StaticConfig {
 }
 
 export interface NetworkSettings {
+  webrtc_udp_port_range?: string;
   dhcp_client: string;
   hostname: string | null;
   domain: string | null;

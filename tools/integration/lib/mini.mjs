@@ -19,7 +19,21 @@ export const SETTINGS = {
   jigglerConfig: { read: rpc => rpc('getJigglerConfig'), store: (rpc, jigglerConfig) => rpc('setJigglerConfig', { jigglerConfig }) },
   jiggler: { read: rpc => rpc('getJigglerState'), store: (rpc, enabled) => rpc('setJigglerState', { enabled }) },
   wakeOnLanDevices: { read: rpc => rpc('getWakeOnLanDevices'), store: (rpc, devices) => rpc('setWakeOnLanDevices', { params: { devices } }) },
-  networkSettings: { read: rpc => rpc('getNetworkSettings'), store: (rpc, settings) => rpc('setNetworkSettings', { settings }) },
+  // The Mini applies a hostname or IPv4 settings one second after its answer,
+  // and drops its address and every TCP connection then.
+  networkSettings: {
+    read: rpc => rpc('getNetworkSettings'),
+    store: async (rpc, settings) => {
+      await rpc('setNetworkSettings', { settings });
+      // A static address applies only on the Wi-Fi network it was saved for.
+      await until(async () => ({ now: await rpc('getNetworkState'), wifi: await rpc('getWifiSettings') }), ({ now, wifi }) => {
+        const fixed = settings.ipv4_mode !== 'dhcp' && (wifi.static_ssid === '' || wifi.static_ssid === wifi.ssid);
+        const lease = Boolean(now.dhcp_lease.ip);
+        return now.hostname === settings.hostname && now.ipv4_ready &&
+          (fixed ? !lease && now.ipv4_address === settings.ipv4_static.address : lease);
+      }, 60);
+    },
+  },
   // The Mini applies a stream quality shortly after its answer.
   streamQuality: {
     read: rpc => rpc('getStreamQualityFactor'),
@@ -40,6 +54,26 @@ export const SETTINGS = {
   videoCodec: { read: rpc => rpc('getVideoCodecPreference'), store: (rpc, codec) => rpc('setVideoCodecPreference', { codec }) },
   hostDisplayIdle: { read: rpc => rpc('getHostDisplayIdleMode'), store: (rpc, { enabled }) => rpc('setHostDisplayIdleMode', { enabled }) },
 };
+
+export async function restoreSettings(rpc, found, { sameBuild, settings = SETTINGS }) {
+  const comparable = sameBuild ? value => value : sharedFields;
+  for (const [name, setting] of Object.entries(settings)) {
+    const current = await setting.read(rpc);
+    const wanted = comparable(found[name], current);
+    if (isDeepStrictEqual(comparable(current, wanted), wanted)) continue;
+    // A boolean setter answers false (no error) when storing failed, but
+    // the in-memory value still reads back.
+    const stored = await setting.store(rpc, wanted);
+    const now = comparable(await setting.read(rpc), wanted);
+    if (!isDeepStrictEqual(now, wanted) || (typeof stored === 'boolean' && stored !== wanted)) {
+      throw new Error(`the Mini did not store ${name} as ${JSON.stringify(wanted)} again`);
+    }
+  }
+}
+
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const sharedFields = (value, other) => !isRecord(value) || !isRecord(other) ? value
+  : Object.fromEntries(Object.entries(value).filter(([field]) => field in other));
 
 // Only a mock-cloud build trusts the stand-in HTTPS servers' test CA and reads
 // OS Services releases from the update server's address.
@@ -151,21 +185,14 @@ export async function connect() {
     // Left off on purpose: a test build is older than the latest release and
     // would auto-update away from the image under test.
     await setDefaults(rpc, { settings: { automaticUpdates: STORED_SETTINGS.automaticUpdates } });
+    const build = async () => (await status()).firmware.elfSha256;
+    const foundBuild = await build();
     const found = {};
     for (const [name, setting] of Object.entries(SETTINGS)) found[name] = await setting.read(rpc);
     const close = async () => {
       try {
         await open();
-        for (const [name, setting] of Object.entries(SETTINGS)) {
-          if (isDeepStrictEqual(await setting.read(rpc), found[name])) continue;
-          // A boolean setter answers false (no error) when storing failed, but
-          // the in-memory value still reads back.
-          const stored = await setting.store(rpc, found[name]);
-          const now = await setting.read(rpc);
-          if (!isDeepStrictEqual(now, found[name]) || (typeof stored === 'boolean' && stored !== found[name])) {
-            throw new Error(`the Mini did not store ${name} as ${JSON.stringify(found[name])} again`);
-          }
-        }
+        await restoreSettings(rpc, found, { sameBuild: await build() === foundBuild });
       } finally {
         await browser.close();
       }
