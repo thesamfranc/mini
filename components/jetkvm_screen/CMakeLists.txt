@@ -7,6 +7,7 @@ idf_component_register(
         "jetkvm_screen_orientation.c"
         "jetkvm_screen_button.c"
         "jetkvm_screen_buttons.c"
+        "jetkvm_screen_controls.c"
         "jetkvm_screen_home_address.c"
         "jetkvm_screen_usb_debugging.c"
         "jetkvm_screen_netbird.c"

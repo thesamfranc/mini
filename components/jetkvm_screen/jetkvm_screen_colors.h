@@ -6,4 +6,9 @@
 /* Fine detail needs a lighter tint than the filled controls on a black panel. */
 #define SCREEN_PLUM_INK 0xe2aacd
 #define SCREEN_PLUM_MUTED 0xc3aaba
-#define SCREEN_FRESH_MID 0x86b45e
+#define SCREEN_ON_PLUM 0xeadde5
+#define SCREEN_TILE 0x2b081e
+#define SCREEN_DISABLED 0xa39ba1
+#define SCREEN_WARNING 0xffbf9f
+#define SCREEN_ERROR 0xff7569
+#define SCREEN_BALANCE 0x98bf91

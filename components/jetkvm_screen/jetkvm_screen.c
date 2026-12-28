@@ -446,7 +446,7 @@ static void screen_rpc_failed(void)
     }
 }
 
-/* Advanced > USB Debugging: the RPC the web UI's Advanced page sends.
+/* Control Center > USB Debugging: the RPC the web UI's Advanced page sends.
  * Returns true when the requested value is the stored setting. The RPC
  * reads the setting again for its answer after the save, so an error in
  * the answer does not mean that the save failed. */
@@ -530,7 +530,7 @@ static void screen_rpc_worker(void *arg)
 }
 
 /* Undo what the generated reset action did before it called the hook, so a
- * refused reset can be retried, and return to the Advanced menu. Runs on the
+ * refused reset can be retried, and return to Control Center. Runs on the
  * screen task with LVGL owned. */
 static void screen_rpc_restore(void)
 {
@@ -623,7 +623,7 @@ static void wifi_setup_menu_init(void)
      * weak signal on the home screen. */
     s_wifi_failure_label = lv_label_create(objects.no_network_content_container);
     add_style_label_font16(s_wifi_failure_label);
-    lv_obj_set_style_text_color(s_wifi_failure_label, lv_color_hex(0xef4444), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_wifi_failure_label, lv_color_hex(SCREEN_ERROR), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_wifi_failure_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_size(s_wifi_failure_label, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_style_text_line_space(s_wifi_failure_label, WIFI_FAILURE_LINE_SPACE,
@@ -759,11 +759,11 @@ static void set_wifi_status(bool visible, const char *ssid,
 
     set_label_text(s_wifi_ssid_label,
                    ssid != NULL && ssid[0] != '\0' ? ssid : "...");
-    uint32_t signal_color = 0x808080U;
+    uint32_t signal_color = SCREEN_DISABLED;
     if (signal_valid) {
         signal_color = rssi >= -55 ? SCREEN_FRESH_ENERGY :
-                       rssi >= -67 ? SCREEN_FRESH_MID :
-                       rssi >= -75 ? 0xeab308U : 0xef4444U;
+                       rssi >= -67 ? SCREEN_BALANCE :
+                       rssi >= -75 ? SCREEN_WARNING : SCREEN_ERROR;
     }
     lv_obj_set_style_text_color(s_wifi_signal_icon,
                                 lv_color_hex(signal_color), LV_PART_MAIN);
@@ -886,11 +886,6 @@ static jetkvm_screen_page_t rendered_page(void)
             return (jetkvm_screen_page_t)(i + 1U);
         }
     }
-#if JETKVM_BOARD_WIFI
-    if (active == jetkvm_screen_regulatory_screen()) {
-        return JETKVM_SCREEN_PAGE_REGULATORY;
-    }
-#endif
     return JETKVM_SCREEN_PAGE_BOOT;
 }
 

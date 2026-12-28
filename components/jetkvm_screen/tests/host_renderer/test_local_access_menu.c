@@ -11,6 +11,9 @@
 #include "screens.h"
 #include "ui.h"
 
+#include "jetkvm_board_config.h"
+#include "jetkvm_screen_access_point.h"
+
 #define BUTTON_DOWN 1U
 
 static int s_failures;
@@ -61,24 +64,26 @@ int main(void)
     ui_set_rpc_handler(rpc);
     lv_obj_t *entry = jetkvm_screen_local_access_entry();
 
+    lv_obj_t *first_control = JETKVM_BOARD_WIFI ? jetkvm_screen_access_point_entry()
+                                                : objects.menu_btn_advanced_usb_emulation;
     set(false);
     open_advanced();
     expect(lv_obj_has_flag(entry, LV_OBJ_FLAG_HIDDEN), "the entry is on the page while local network access is on");
-    expect(focused(objects.menu_btn_advanced_reboot) && !focused(entry),
-           "the page does not start at Reboot Device while local network access is on");
+    expect(focused(first_control) && !focused(entry),
+           "the page does not start at the first control while local network access is on");
 
     set(true);
     lv_obj_update_layout(objects.menu_advanced_screen);
     expect(!lv_obj_has_flag(entry, LV_OBJ_FLAG_HIDDEN), "the entry is not on the page while local network access is off");
-    expect(focused(entry) && !focused(objects.menu_btn_advanced_reboot),
+    expect(focused(entry) && !focused(first_control),
            "the entry does not take the highlight when it appears");
     lv_area_t first, second;
     lv_obj_get_coords(entry, &first);
-    lv_obj_get_coords(objects.menu_btn_advanced_reboot, &second);
-    expect(first.y2 < second.y1, "the entry is not above Reboot Device");
+    lv_obj_get_coords(first_control, &second);
+    expect(first.x2 < second.x1, "the entry is not before the first control");
     host_ui_tap(BUTTON_DOWN);
-    expect(focused(objects.menu_btn_advanced_reboot) && !focused(entry),
-           "one tap down from the entry does not reach Reboot Device");
+    expect(focused(first_control) && !focused(entry),
+           "one tap down from the entry does not reach the first control");
 
     static const uint16_t turns[] = {0, 90, 180, 270, 0};
     for (size_t i = 0; i < sizeof(turns) / sizeof(turns[0]); ++i) {
@@ -120,12 +125,12 @@ int main(void)
     set(false);
     lv_obj_update_layout(objects.menu_advanced_screen);
     expect(lv_obj_has_flag(entry, LV_OBJ_FLAG_HIDDEN), "the entry stays on the page after local network access went on");
-    expect(focused(objects.menu_btn_advanced_reboot),
-           "the highlight is not on Reboot Device after the entry went");
+    expect(focused(first_control),
+           "the highlight is not on the first control after the entry went");
     s_calls = 0;
     host_ui_hold(BUTTON_DOWN, JETKVM_SCREEN_BUTTON_ACCEPT_HOLD_MS + 300U);
-    expect(s_calls == 1 && strcmp(s_method, "reboot") == 0,
-           "the hold on the first entry is not Reboot Device after the entry went");
+    expect(s_calls == 1 && strcmp(s_method, JETKVM_BOARD_WIFI ? "setWifiAccessPoint" : "setUsbDebuggingState") == 0,
+           "wrong first action after recovery");
 
     /* The entry goes while the button is held on it (another session turned
      * local network access on): the hold must not go on as a hold on Reboot
@@ -139,13 +144,13 @@ int main(void)
     host_ui_keep(JETKVM_SCREEN_BUTTON_ACCEPT_HOLD_MS + 300U);
     host_ui_release(BUTTON_DOWN);
     expect(s_calls == 0, "a hold that began on the entry acted on the entry that took its place");
-    expect(focused(objects.menu_btn_advanced_reboot), "the release of that hold moved the highlight");
+    expect(focused(first_control), "the release of that hold moved the highlight");
     host_ui_press(BUTTON_DOWN);
     host_ui_keep(JETKVM_SCREEN_BUTTON_ACCEPT_HOLD_MS / 2U);
     set(true);
     host_ui_keep(JETKVM_SCREEN_BUTTON_LOCAL_ACCESS_HOLD_MS + 300U);
     host_ui_release(BUTTON_DOWN);
-    expect(s_calls == 0, "a hold that began on Reboot Device acted on the entry that appeared");
+    expect(s_calls == 0, "a hold that began on the first control acted on the entry that appeared");
     expect(focused(entry), "the highlight is not on the entry that appeared");
     set(false);
 
@@ -153,6 +158,30 @@ int main(void)
         fprintf(stderr, "Local Access menu: %d failures\n", s_failures);
         return 1;
     }
+    open_advanced();
+#if JETKVM_BOARD_WIFI
+    host_ui_tap(BUTTON_DOWN);
+#endif
+    host_ui_tap(BUTTON_DOWN);
+    expect(focused(objects.menu_btn_advanced_reboot), "reboot tile order");
+    s_calls = 0;
+    host_ui_hold(BUTTON_DOWN, JETKVM_SCREEN_BUTTON_ACCEPT_HOLD_MS + 200U);
+    expect(s_calls == 1 && strcmp(s_method, "reboot") == 0, "reboot hold");
+    host_ui_tap(BUTTON_DOWN);
+    expect(focused(objects.menu_btn_advanced_reset_config), "reset tile order");
+    s_calls = 0;
+    host_ui_hold(BUTTON_DOWN, JETKVM_SCREEN_BUTTON_RESET_HOLD_MS - 300U);
+    expect(s_calls == 0, "short reset hold");
+    expect(focused(first_control), "released press should advance to the first tile");
+#if JETKVM_BOARD_WIFI
+    host_ui_tap(BUTTON_DOWN);
+#endif
+    host_ui_tap(BUTTON_DOWN);
+    host_ui_tap(BUTTON_DOWN);
+    expect(focused(objects.menu_btn_advanced_reset_config), "reselect reset after cancellation");
+    host_ui_hold(BUTTON_DOWN, JETKVM_SCREEN_BUTTON_RESET_HOLD_MS + 300U);
+    expect(s_calls == 1 && strcmp(s_method, "resetConfig") == 0, "full reset hold");
+    if (s_failures) return 1;
     puts("Local Access menu entry: shown only while off, first on the page, full hold turns it on: OK");
     return 0;
 }

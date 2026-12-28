@@ -102,16 +102,12 @@ prefix = r'''
 #define COLOR_ACTIVE 0x86b0ff
 enum { SCREEN_ID_HOME_SCREEN = 1, SCREEN_ID_NO_NETWORK_SCREEN = 2 };
 typedef struct { bool ready, active, dark; } local_display_state_t;
-static lv_obj_t icon_top, icon_bottom, dot_top, dot_bottom, track_obj, fill_obj;
-static lv_obj_t *top_icon = &icon_top, *bottom_icon = &icon_bottom, *top_dot = &dot_top,
-    *bottom_dot = &dot_bottom, *track = &track_obj, *fill = &fill_obj;
-static lv_obj_t mark_obj, *qr_mark = &mark_obj;
+static lv_obj_t icon_top, icon_bottom, track_obj, fill_obj;
+static lv_obj_t *top_icon = &icon_top, *bottom_icon = &icon_bottom, *track = &track_obj, *fill = &fill_obj;
 static lv_obj_t *items[5];
-static lv_obj_t *jetkvm_screen_regulatory_screen(void) { return NULL; }
 static bool s_local_access;
 static lv_obj_t local_access_btn;
 static lv_obj_t *jetkvm_screen_local_access_entry(void) { return &local_access_btn; }
-static lv_obj_t *jetkvm_screen_regulatory_list(void) { return NULL; }
 static lv_obj_t *hold_accept;
 static unsigned selection, item_count;
 static int pressed = -1;
@@ -135,7 +131,9 @@ static bool qr_view(void) { return false; }
 static void jetkvm_screen_access_point_qr_show(bool shown) { (void)shown; }
 static void changed(void *event) { (void)event; }
 static void focus(void) {}
+static void badge_feedback(unsigned side, bool active) { (void)side; (void)active; }
 static void action_switch_to_menu(void *event) { (void)event; }
+static void action_switch_to_advanced_menu(void *e) { action_switch_to_menu(e); }
 static void loadScreen(int id) { (void)id; }
 static const char *get_var_main_screen(void) { return "home_screen"; }
 
@@ -159,13 +157,11 @@ static void hold(uint32_t hold_ms)
     buttons_release();
 }
 
-static void expect(const char *label, bool note_shown)
+void jetkvm_screen_controls_toggle(lv_obj_t *button, bool enabled, bool pending)
 {
-    if (strcmp(usb_label.text, label) != 0 || note.hidden == note_shown) {
-        fprintf(stderr, "entry \"%s\", note %s; expected \"%s\", note %s\n", usb_label.text,
-                note.hidden ? "hidden" : "shown", label, note_shown ? "shown" : "hidden");
-        assert(0);
-    }
+    assert(button == &usb_btn);
+    usb_label.focused = enabled;
+    note.hidden = !pending;
 }
 
 int main(void)
@@ -176,42 +172,35 @@ int main(void)
     strcpy(usb_label.text, "USB Emulation");
 
     jetkvm_screen_usb_debugging_init();
-    assert(!usb_btn.hidden && usb_btn.last && note.parent == &column);
-    assert(strcmp(note.text, "Takes effect at the next restart.") == 0);
-    expect("USB Debugging: Off", false);
-
-    /* The entry follows Reboot and Reset Config. */
+    assert(!usb_btn.hidden && usb_btn.last);
     list_items(&advanced_screen);
-    assert(item_count == 3 && items[0] == &reboot_btn && items[1] == &reset_btn &&
-           items[2] == &usb_btn);
-
+    assert(item_count == 3 && items[0] == &usb_btn && items[1] == &reboot_btn && items[2] == &reset_btn);
     s_local_access = true;
     list_items(&advanced_screen);
-    assert(item_count == 4 && items[0] == &local_access_btn && items[1] == &reboot_btn &&
-           items[2] == &reset_btn && items[3] == &usb_btn);
+    assert(item_count == 4 && items[0] == &local_access_btn && items[1] == &usb_btn &&
+           items[2] == &reboot_btn && items[3] == &reset_btn);
     s_local_access = false;
     list_items(&advanced_screen);
-    assert(item_count == 3 && items[2] == &usb_btn);
 
     /* Stored off, port off. A tap steps on; a hold shorter than Reboot's
      * does not act; the Reboot hold asks for the other value. */
     jetkvm_screen_usb_debugging_apply(false, false);
-    expect("USB Debugging: Off", false);
-    selection = 2;
+    assert(!usb_label.focused && note.hidden);
+    selection = 0;
     hold(50);
-    assert(rpcs == 0 && selection == 0);
-    selection = 2;
+    assert(rpcs == 0 && selection == 1);
+    selection = 0;
     hold(JETKVM_SCREEN_BUTTON_ACCEPT_HOLD_MS - 100);
     assert(rpcs == 0);
-    selection = 2;
+    selection = 0;
     hold(JETKVM_SCREEN_BUTTON_ACCEPT_HOLD_MS + 100);
     assert(rpcs == 1 && strcmp(rpc_method, "setUsbDebuggingState") == 0);
     assert(strcmp(rpc_params, "{\"enabled\":true}") == 0);
 
     /* Stored on, port on: the hold turns it off. */
     jetkvm_screen_usb_debugging_apply(true, true);
-    expect("USB Debugging: On", false);
-    selection = 2;
+    assert(usb_label.focused && note.hidden);
+    selection = 0;
     hold(JETKVM_SCREEN_BUTTON_ACCEPT_HOLD_MS + 100);
     assert(rpcs == 2 && strcmp(rpc_params, "{\"enabled\":false}") == 0);
 
@@ -219,14 +208,13 @@ int main(void)
      * into view below the highlighted entry. */
     usb_btn.focused = true;
     jetkvm_screen_usb_debugging_apply(false, true);
-    expect("USB Debugging: Off", true);
-    assert(scrolls == 1);
+    assert(!usb_label.focused && !note.hidden);
     jetkvm_screen_usb_debugging_apply(true, false);
-    expect("USB Debugging: On", true);
+    assert(usb_label.focused && !note.hidden);
     jetkvm_screen_usb_debugging_apply(false, false);
-    expect("USB Debugging: Off", false);
+    assert(!usb_label.focused && note.hidden);
 
-    puts("USB Debugging entry: after Reset Config, label and restart note follow the state, hold sends the other value: PASS");
+    puts("USB Debugging entry: before Reboot, icon and restart note follow the state, hold sends the other value: PASS");
     return 0;
 }
 '''

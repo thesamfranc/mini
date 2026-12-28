@@ -25,6 +25,7 @@ add_library(jetkvm_ui STATIC
     host_ui.c
     "${COMPONENT_DIR}/jetkvm_screen_button.c"
     "${COMPONENT_DIR}/jetkvm_screen_buttons.c"
+    "${COMPONENT_DIR}/jetkvm_screen_controls.c"
     "${COMPONENT_DIR}/jetkvm_screen_fit.c"
     "${COMPONENT_DIR}/jetkvm_screen_home_address.c"
     "${COMPONENT_DIR}/jetkvm_screen_orientation.c"

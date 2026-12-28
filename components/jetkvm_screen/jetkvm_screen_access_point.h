@@ -9,10 +9,7 @@
  * Access point mode on the Wi-Fi board: the device runs its own Wi-Fi network
  * for use where there is no network to join. The user reads "Hotspot Mode".
  *
- * Menu > Hotspot Mode turns the mode on and off. The entry follows
- * Regulatory, is on the menu in every state of the device and reads "Hotspot
- * Mode: Off" or "Hotspot Mode: On"; accepting it asks the screen's RPC
- * handler for setWifiAccessPoint with the other value.
+ * Hold Hotspot Mode in Control Center to request the other state.
  *
  * While the access point runs, the home screen shows it as it shows a joined
  * network: the address, and the network name in the Wi-Fi row. This file adds
@@ -32,8 +29,7 @@
  * 32 bytes escaped, and the password. */
 #define JETKVM_SCREEN_ACCESS_POINT_QR_TEXT_CAPACITY 120U
 
-/* Call once after ui_init(), after jetkvm_screen_regulatory_init() (which
- * orders the menu) and after the home screen has its Wi-Fi row. */
+/* Call once after ui_init(), after jetkvm_screen_regulatory_init() and after the home screen has its Wi-Fi row. */
 void jetkvm_screen_access_point_init(void);
 
 /* `enabled`: the mode is on. `ssid` and `password`: the name and the password

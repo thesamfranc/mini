@@ -41,7 +41,7 @@ void jetkvm_screen_buttons_set_rotation(uint16_t degrees);
 void jetkvm_screen_buttons_set_local_access(bool shown);
 
 /* Call after each jetkvm_screen_access_point_apply(), which can close the QR
- * code. While the access point `runs`, the bottom button opens the QR code on
+ * code. While the access point `runs`, holding holding the bottom button opens the QR code on
  * the home screen, the strip reads QR beside that button, and the top button
  * closes the code. */
 void jetkvm_screen_buttons_set_access_point(bool runs);
