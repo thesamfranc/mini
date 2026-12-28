@@ -40,8 +40,7 @@ typedef enum {
     JETKVM_SCREEN_PAGE_REBOOT = 10,
     JETKVM_SCREEN_PAGE_REBOOTING = 11,
     JETKVM_SCREEN_PAGE_DHCP_CLIENT = 12,
-    /* Menu > Regulatory, built beside the generated screens. Only the menu
-     * opens it; the state's page cannot request it. */
+    /* Reserved. The marking now lives in About. */
     JETKVM_SCREEN_PAGE_REGULATORY = 13,
 } jetkvm_screen_page_t;
 

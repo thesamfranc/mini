@@ -88,7 +88,7 @@ void jetkvm_screen_controls_focus(lv_obj_t *selected, bool local_access)
         if (selected == c->button) {
             lv_label_set_text_static(caption, c->name);
             lv_label_set_text_static(hint, lv_obj_has_state(selected, LV_STATE_USER_2)
-                                               ? "Restart required" : c->hint);
+                                               ? "Use Reboot Device" : c->hint);
         }
     }
 }

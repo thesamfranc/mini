@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Advanced > USB Debugging: the entry follows Reset Config, its label
+"""Control Center > USB Debugging. The icon
 follows the stored setting, the restart note shows while the setting and the
 port differ, and the menu hold asks for setUsbDebuggingState with the other
 value.
 
-Compiles jetkvm_screen_usb_debugging.c, the Advanced entries of changed() and
+Compiles jetkvm_screen_usb_debugging.c, the control tiles of changed() and
 the production button press, hold and release handlers of
 jetkvm_screen_buttons.c against stub LVGL objects.
 """
