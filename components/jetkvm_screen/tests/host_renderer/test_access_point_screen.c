@@ -1,7 +1,7 @@
 /*
  * Access point mode on the Mini's screen, with the production screens and the
- * production button code: Menu > Hotspot Mode is the third entry of the
- * Wi-Fi board's menu, a held bottom button on it asks for the other state,
+ * production button code: Hotspot Mode is the first tile of the
+ * Wi-Fi board's Control Center, a held bottom button on it asks for the other state,
  * and the home screen names the mode in its header and shows the password in
  * a row below the Wi-Fi row, whole and clear of the other lines, beside the
  * button strip at each edge. While the access point runs, the strip reads QR
@@ -64,20 +64,12 @@ static bool focused(lv_obj_t *entry)
     return lv_obj_has_state(entry, LV_STATE_FOCUSED);
 }
 
-/* The menu with the highlight on the entry: two taps down from Set up Wi-Fi.
- * The menu is opened from the home screen, because only a menu that opens
- * puts the highlight on its first entry. */
 static void open_menu_at_entry(lv_obj_t *entry)
 {
     loadScreen(SCREEN_ID_HOME_SCREEN);
-    loadScreen(SCREEN_ID_MENU_SCREEN);
-    lv_obj_update_layout(objects.menu_screen);
-    expect(focused(objects.menu_btn_network), "the menu does not start at Set up Wi-Fi");
-    host_ui_tap(BUTTON_DOWN);
-    expect(focused(jetkvm_screen_regulatory_entry()),
-           "one tap down does not reach Regulatory, so the steps to that page changed");
-    host_ui_tap(BUTTON_DOWN);
-    expect(focused(entry), "two taps down do not reach Hotspot Mode");
+    host_ui_tap(BUTTON_BACK);
+    lv_obj_update_layout(objects.menu_advanced_screen);
+    expect(focused(entry), "Control Center does not start at Hotspot Mode");
 }
 
 /* The character of `set` that is widest in `font`. */
@@ -174,8 +166,8 @@ int main(void)
     /* Mode off: a short press on the entry does nothing; the hold asks once
      * to turn the mode on, and the menu stays until the mode is on. */
     open_menu_at_entry(entry);
-    expect(strcmp(lv_label_get_text(label), "Hotspot Mode: Off") == 0,
-           "the entry does not read Hotspot Mode: Off while the mode is off");
+    expect(lv_obj_get_style_border_opa(label, 0) == LV_OPA_TRANSP,
+           "unexpected active marker while the mode is off");
     s_calls = 0;
     host_ui_hold(BUTTON_DOWN, JETKVM_SCREEN_BUTTON_ACCEPT_HOLD_MS / 2U);
     expect(s_calls == 0, "a short press on the entry called the device");
@@ -184,7 +176,7 @@ int main(void)
     expect(s_calls == 1 && strcmp(s_method, "setWifiAccessPoint") == 0 &&
                strcmp(s_params, "{\"enabled\":true}") == 0,
            "the hold on the entry did not ask once for setWifiAccessPoint with enabled true");
-    expect(lv_screen_active() == objects.menu_screen, "the hold left the menu before the mode is on");
+    expect(lv_screen_active() == objects.menu_advanced_screen, "the hold left the menu before the mode is on");
 
     loadScreen(SCREEN_ID_HOME_SCREEN);
     expect(qr_mark() == NULL, "the strip reads QR while no access point runs");
@@ -200,8 +192,8 @@ int main(void)
            "the first state with the mode on does not report the turn-on");
     expect(!jetkvm_screen_access_point_apply(true, NULL, NULL, 0),
            "a later state with the mode on reports a turn-on again");
-    expect(strcmp(lv_label_get_text(label), "Hotspot Mode: On") == 0,
-           "the entry does not read Hotspot Mode: On while the mode is on");
+    expect(lv_obj_get_style_border_opa(label, 0) == LV_OPA_COVER,
+           "missing active marker while the mode is on");
     expect(hidden(row), "the home screen shows the password row before the access point runs");
 
     /* The hold on the entry asks to turn the mode off. */
@@ -247,7 +239,7 @@ int main(void)
         /* The entry's text is whole in the menu, which this turn also lays
          * out again. */
         lv_area_t entry_box, entry_inside;
-        lv_obj_update_layout(objects.menu_screen);
+        lv_obj_update_layout(objects.menu_advanced_screen);
         lv_obj_get_coords(label, &entry_box);
         lv_obj_get_content_coords(entry, &entry_inside);
         const char *entry_text = lv_label_get_text(label);
@@ -305,10 +297,13 @@ int main(void)
     expect(home_shows(false), "the home screen shows the QR code before a button opened it");
     expect(qr_mark() != NULL, "the strip does not read QR while the access point runs");
     host_ui_tap(BUTTON_BACK);
-    expect(lv_screen_active() == objects.menu_screen,
+    expect(lv_screen_active() == objects.menu_advanced_screen,
            "the top button does not open the menu while the access point runs");
     loadScreen(SCREEN_ID_HOME_SCREEN);
     host_ui_tap(BUTTON_DOWN);
+    expect(lv_screen_active() == objects.menu_screen, "tap must still open Settings");
+    loadScreen(SCREEN_ID_HOME_SCREEN);
+    host_ui_hold(BUTTON_DOWN, 850);
     expect(home_shows(true), "the bottom button does not open the QR code");
     expect(qr_mark() == NULL && shown_label(lv_layer_top(), "Menu") == NULL,
            "the strip keeps the marks of the home screen beside the QR code");
@@ -326,7 +321,7 @@ int main(void)
 
     /* The strip's part of the panel, as jetkvm_screen_buttons.c has it: 26 px
      * wide, from 52 px along the button edge. */
-    host_ui_tap(BUTTON_DOWN);
+    host_ui_hold(BUTTON_DOWN, 850);
     for (size_t i = 0; i < sizeof(turns) / sizeof(turns[0]); ++i) {
         jetkvm_screen_buttons_set_rotation(turns[i]);
         lv_obj_update_layout(objects.home_screen);
@@ -371,7 +366,7 @@ int main(void)
     jetkvm_screen_buttons_set_rotation(0);
     for (size_t i = 0; i < sizeof(joins) / sizeof(joins[0]); ++i) {
         if (!home_shows(true)) {
-            host_ui_tap(BUTTON_DOWN);
+            host_ui_hold(BUTTON_DOWN, 850);
         }
         (void)jetkvm_screen_access_point_apply(true, ssid, text, joins[i].stations);
         jetkvm_screen_buttons_set_access_point(jetkvm_screen_access_point_runs());
@@ -379,7 +374,7 @@ int main(void)
         expect((qr_mark() == NULL) == joins[i].code,
                "the strip does not follow the QR code that a joined device closed");
     }
-    host_ui_tap(BUTTON_DOWN);
+    host_ui_hold(BUTTON_DOWN, 850);
 
     expect(!jetkvm_screen_access_point_apply(true, NULL, NULL, 0),
            "a state with the access point stopped reports a turn-on");
@@ -398,8 +393,8 @@ int main(void)
     expect(lv_color_eq(lv_obj_get_style_text_color(objects.cloud_status_label, LV_PART_MAIN),
                        session_color),
            "the session count keeps the color of the mode's name after the mode went off");
-    expect(strcmp(lv_label_get_text(label), "Hotspot Mode: Off") == 0,
-           "the entry does not read Hotspot Mode: Off after the mode went off");
+    expect(lv_obj_get_style_border_opa(label, 0) == LV_OPA_TRANSP,
+           "unexpected active marker after the mode went off");
 #else
     expect(entry == NULL && row == NULL,
            "the Ethernet board has a Hotspot Mode entry or a password row");
@@ -413,7 +408,7 @@ int main(void)
         return 1;
     }
     puts(JETKVM_BOARD_WIFI
-             ? "Hotspot Mode: third menu entry, hold asks for the other state, its name in the "
+             ? "Hotspot Mode: first Control Center tile, hold asks for the other state, its name in the "
                "header and the password row of the home screen fit at each strip edge, and the "
                "bottom button opens the QR code of the name and the password, which fits at each "
                "strip edge: PASS"

@@ -3,10 +3,6 @@
 #define PANEL_SIZE 240
 /* The pillar's inner side at 0 degrees. */
 #define PILLAR_X (PANEL_SIZE - 26)
-/* Native rows of the SW3 and SW2 icon slots; role parts sit near them. */
-#define SW3_SLOT_ROW 76
-#define SW2_SLOT_ROW 202
-#define SLOT_MIDDLE ((SW3_SLOT_ROW + SW2_SLOT_ROW) / 2)
 
 jetkvm_screen_panel_orientation_t jetkvm_screen_panel_orientation(uint16_t degrees)
 {
@@ -69,11 +65,7 @@ jetkvm_screen_button_role_t jetkvm_screen_button_role(uint16_t degrees, jetkvm_s
     return back ? JETKVM_SCREEN_ROLE_BACK : JETKVM_SCREEN_ROLE_DOWN;
 }
 
-int jetkvm_screen_pillar_role_row(uint16_t degrees, int row)
+int jetkvm_screen_button_row(uint16_t degrees, jetkvm_screen_button_role_t role)
 {
-    if (!roles_swapped(degrees)) {
-        return row;
-    }
-    int distance = SW2_SLOT_ROW - SW3_SLOT_ROW;
-    return row < SLOT_MIDDLE ? row + distance : row - distance;
+    return jetkvm_screen_button_role(degrees, JETKVM_SCREEN_BUTTON_SW3) == role ? 92 : 210;
 }

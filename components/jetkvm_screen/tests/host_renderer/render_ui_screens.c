@@ -13,7 +13,7 @@
 #include "jetkvm_screen_buttons.h"
 #include "jetkvm_screen_fit.h"
 #include "jetkvm_screen_home_address.h"
-#include "jetkvm_screen_regulatory.h"
+#include "regulatory.h"
 #include "jetkvm_screen_access_point.h"
 #include "jetkvm_screen_local_access.h"
 #include "jetkvm_screen_usb_debugging.h"
@@ -35,11 +35,17 @@ static void set_representative_text(void)
     (void)host_ui_wifi_row("JetKVM-Lab-5G", SCREEN_FRESH_ENERGY);
     lv_label_set_text(objects.usb_status_label, "Connected");
     lv_label_set_text(objects.hdmi_status_label, "Connected");
-    lv_label_set_text(objects.system_version, "ESP-IDF 6.0.2");
+    lv_label_set_text(lv_obj_get_child(objects.system_version_container, 0), "Hardware");
+    lv_label_set_text(lv_obj_get_child(objects.app_version_container, 0), "Firmware");
+    lv_label_set_text(lv_obj_get_child(objects.cpu_serial_container, 0), "Device ID");
+    lv_label_set_text(lv_obj_get_child(objects.golang_version_container, 0), "ESP-IDF");
+    lv_label_set_text(lv_obj_get_child(objects.kernel_version_container, 0), "FreeRTOS");
+    lv_label_set_text(objects.system_version, "ESP32-P4");
+    lv_label_set_text(objects.golang_version, "6.0.2");
     lv_label_set_text(objects.app_version, "kvm-mini local render");
     lv_label_set_text(objects.build_branch, "main");
     lv_label_set_text(objects.build_date, "2026-09-04");
-    lv_label_set_text(objects.kernel_version, "ESP32-P4");
+    lv_label_set_text(objects.kernel_version, "11.1.0");
     lv_label_set_text(objects.cpu_serial, "80:F1:B2:D6:31:D9");
     lv_label_set_text(objects.device_id, "kvm-mini-p4");
     lv_label_set_text(objects.app_version_1, "Not configured");
@@ -141,8 +147,6 @@ int main(int argc, char **argv)
         return 1;
     }
     set_representative_text();
-    /* Both boards have the two buttons, so each page is drawn beside the
-     * button strip, as on the device at 0 degrees. */
     host_ui_start_buttons();
 
     for (int id = SCREEN_ID_BOOT_SCREEN; id <= SCREEN_ID_SWITCH_DHCP_CLIENT_SCREEN;
@@ -151,7 +155,6 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    /* Advanced > USB Debugging highlighted: the third entry, two taps down. */
     static const struct {
         const char *name;
         bool enabled, active;
@@ -165,14 +168,23 @@ int main(int argc, char **argv)
         /* Opening the page puts the highlight on its first entry. */
         loadScreen(SCREEN_ID_MENU_SCREEN);
         loadScreen(SCREEN_ID_MENU_ADVANCED_SCREEN);
+#if JETKVM_BOARD_WIFI
         host_ui_tap(BUTTON_DOWN);
-        host_ui_tap(BUTTON_DOWN);
+#endif
         if (!lv_obj_has_state(objects.menu_btn_advanced_usb_emulation, LV_STATE_FOCUSED) ||
             render_active(argv[1], SCREEN_ID_MENU_ADVANCED_SCREEN, usb_debugging[i].name) != 0) {
             return 1;
         }
     }
 
+    for (int angle = 0; angle < 360; angle += 90) {
+        char name[32];
+        snprintf(name, sizeof(name), "controls-%d", angle);
+        jetkvm_screen_buttons_set_rotation(angle);
+        if (render_active(argv[1], SCREEN_ID_MENU_ADVANCED_SCREEN, name) != 0) return 1;
+    }
+    jetkvm_screen_buttons_set_rotation(0);
+    jetkvm_screen_usb_debugging_apply(true, true);
     (void)jetkvm_screen_local_access_apply(false);
     jetkvm_screen_buttons_set_local_access(true);
     loadScreen(SCREEN_ID_MENU_SCREEN);
@@ -185,54 +197,43 @@ int main(int argc, char **argv)
     jetkvm_screen_buttons_set_local_access(false);
 
 #if JETKVM_BOARD_WIFI
-    /* Menu with Regulatory highlighted (the second entry, one tap down),
-     * then the page at its top and after each bottom-button scroll. */
-    lv_obj_t *entry = jetkvm_screen_regulatory_entry();
-    lv_obj_t *regulatory = jetkvm_screen_regulatory_screen();
-    loadScreen(SCREEN_ID_MENU_SCREEN);
+    loadScreen(SCREEN_ID_HOME_SCREEN);
     host_ui_tap(BUTTON_DOWN);
-    if (!lv_obj_has_state(entry, LV_STATE_FOCUSED) ||
-        render_active(argv[1], SCREEN_ID_MENU_SCREEN, "menu-regulatory") != 0) {
-        return 1;
+    if (lv_screen_active() != objects.menu_screen || !lv_obj_has_state(objects.menu_btn_status, LV_STATE_FOCUSED)) return 1;
+    host_ui_tap(BUTTON_DOWN);
+    if (!lv_obj_has_state(objects.menu_btn_network, LV_STATE_FOCUSED)) return 1;
+    host_ui_tap(BUTTON_DOWN);
+    if (!lv_obj_has_state(objects.menu_btn_about, LV_STATE_FOCUSED)) return 1;
+    host_ui_hold(BUTTON_DOWN, 850);
+    if (lv_screen_active() != objects.about_screen) return 1;
+    lv_obj_t *last = lv_obj_get_child(lv_obj_get_parent(objects.cpu_serial_container), -1);
+    if (lv_obj_get_sibling(objects.cpu_serial_container, 1) != last ||
+        strcmp(lv_label_get_text(lv_obj_get_child(last, 0)), "Regulatory") != 0 ||
+        lv_obj_get_child_count(last) != jetkvm_regulatory_line_count + 1) return 1;
+    for (size_t i = 0; i < jetkvm_regulatory_line_count; ++i) {
+        if (strcmp(lv_label_get_text(lv_obj_get_child(last, i + 1)), jetkvm_regulatory_lines[i]) != 0) return 1;
     }
-    lv_obj_send_event(entry, LV_EVENT_CLICKED, NULL);
-    if (lv_screen_active() != regulatory ||
-        render_active(argv[1], 13, "regulatory") != 0) {
-        return 1;
-    }
-    for (int page = 1; lv_obj_get_scroll_bottom(jetkvm_screen_regulatory_list()) > 0; ++page) {
+    lv_obj_update_layout(objects.about_screen);
+    for (int page = 1; lv_obj_get_scroll_bottom(objects.about_items_container) > 0; ++page) {
         char name[32];
-        snprintf(name, sizeof(name), "regulatory-scroll-%d", page);
+        snprintf(name, sizeof(name), "about-scroll-%d", page);
         host_ui_tap(BUTTON_DOWN);
-        if (render_active(argv[1], 13, name) != 0) {
-            return 1;
-        }
+        if (page > 40 || render_active(argv[1], SCREEN_ID_ABOUT_SCREEN, name) != 0) return 1;
     }
-
-    /* Access point mode: the menu entry below Regulatory (two taps down) in
-     * both states. */
-    lv_obj_t *access_point_entry = jetkvm_screen_access_point_entry();
-    loadScreen(SCREEN_ID_MENU_SCREEN);
-    host_ui_tap(BUTTON_DOWN);
-    host_ui_tap(BUTTON_DOWN);
-    if (!lv_obj_has_state(access_point_entry, LV_STATE_FOCUSED) ||
-        render_active(argv[1], SCREEN_ID_MENU_SCREEN, "menu-access-point-off") != 0) {
-        return 1;
-    }
+    loadScreen(SCREEN_ID_HOME_SCREEN);
+    host_ui_tap(0);
+    if (lv_screen_active() != objects.menu_advanced_screen ||
+        !lv_obj_has_state(jetkvm_screen_access_point_entry(), LV_STATE_FOCUSED)) return 1;
+    if (render_active(argv[1], SCREEN_ID_MENU_ADVANCED_SCREEN, "controls-hotspot-off") != 0) return 1;
     if (!jetkvm_screen_access_point_apply(true, NULL, NULL, 0) ||
-        render_active(argv[1], SCREEN_ID_MENU_SCREEN, "menu-access-point-on") != 0) {
-        return 1;
-    }
+        render_active(argv[1], SCREEN_ID_MENU_ADVANCED_SCREEN, "controls-hotspot-on") != 0) return 1;
     (void)jetkvm_screen_access_point_apply(false, NULL, NULL, 0);
-#else
-    /* The Ethernet board has no Regulatory entry and no such page: the menu
-     * holds Advanced, Status and About, in that order, beside the hidden
-     * generated entries. */
-    if (jetkvm_screen_regulatory_entry() != NULL || jetkvm_screen_regulatory_screen() != NULL) {
-        fprintf(stderr, "the Ethernet board has a Regulatory page\n");
-        return 1;
+    for (int i = 0; i < 3; ++i) {
+        host_ui_tap(BUTTON_DOWN);
+        if (i && render_active(argv[1], SCREEN_ID_MENU_ADVANCED_SCREEN, i == 1 ? "reboot-tile" : "reset-tile") != 0) return 1;
     }
-    static const char *const menu[] = {"Advanced", "Status", "About"};
+#else
+    static const char *const menu[] = {"Status", "About"};
     lv_obj_t *entries = lv_obj_get_parent(objects.menu_btn_status);
     size_t shown = 0;
     for (uint32_t i = 0; i < lv_obj_get_child_count(entries); ++i) {
@@ -330,7 +331,7 @@ int main(int argc, char **argv)
         }
     }
     jetkvm_screen_buttons_set_rotation(0);
-    host_ui_tap(BUTTON_DOWN);
+    host_ui_hold(BUTTON_DOWN, 850);
     if (!jetkvm_screen_access_point_qr_shown()) {
         return 1;
     }

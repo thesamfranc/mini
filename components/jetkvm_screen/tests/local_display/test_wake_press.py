@@ -34,16 +34,14 @@ typedef enum { LV_EVENT_PRESSED, LV_EVENT_RELEASED, LV_EVENT_CLICKED } lv_event_
 enum { SCREEN_ID_HOME_SCREEN = 1, SCREEN_ID_NO_NETWORK_SCREEN = 2 };
 typedef struct { bool ready, active, dark; } local_display_state_t;
 
-static lv_obj_t home_screen, menu_screen, advanced_screen, about_screen, regulatory_screen;
-static lv_obj_t status_btn, about_btn, reboot_btn, reset_btn, list, regulatory_list;
+static lv_obj_t home_screen, menu_screen, advanced_screen, about_screen;
+static lv_obj_t status_btn, about_btn, reboot_btn, reset_btn, list, status_list;
 static struct {
     lv_obj_t *menu_screen, *menu_btn_advanced_reboot, *menu_btn_advanced_reset_config,
-        *about_screen, *about_items_container, *status_items_container;
-} objects = {&menu_screen, &reboot_btn, &reset_btn, &about_screen, &list, &list};
-static lv_obj_t icon_top, icon_bottom, dot_top, dot_bottom, track_obj, fill_obj;
-static lv_obj_t *top_icon = &icon_top, *bottom_icon = &icon_bottom, *top_dot = &dot_top,
-    *bottom_dot = &dot_bottom, *track = &track_obj, *fill = &fill_obj;
-static lv_obj_t mark_obj, *qr_mark = &mark_obj;
+        *about_screen, *about_items_container, *status_items_container, *menu_advanced_screen;
+} objects = {&menu_screen, &reboot_btn, &reset_btn, &about_screen, &list, &status_list, &advanced_screen};
+static lv_obj_t track_obj, fill_obj;
+static lv_obj_t *track = &track_obj, *fill = &fill_obj;
 static bool access_point, qr_open;
 static lv_obj_t *items[5];
 static lv_obj_t *hold_accept;
@@ -75,7 +73,9 @@ static bool qr_offer(void) { return access_point && home(); }
 static void jetkvm_screen_access_point_qr_show(bool shown) { qr_open = shown; }
 static void changed(void *event) { (void)event; }
 static void focus(void) {}
+static void badge_feedback(unsigned side, bool active) { (void)side; (void)active; }
 static void action_switch_to_menu(void *event) { (void)event; menu_opens++; }
+static void action_switch_to_advanced_menu(void *e) { action_switch_to_menu(e); }
 static void loadScreen(int id) { (void)id; back_loads++; }
 static const char *get_var_main_screen(void) { return "home_screen"; }
 static void ui_call_rpc_handler(const char *method, void *params) { (void)method; (void)params; rpcs++; }
@@ -85,11 +85,7 @@ static lv_color_t lv_color_hex(unsigned hex) { return hex; }
 static lv_color_t lv_color_white(void) { return 0xffffff; }
 static void lv_obj_set_style_text_color(lv_obj_t *obj, lv_color_t color, int selector)
 { (void)obj; (void)color; (void)selector; }
-static void lv_obj_set_style_bg_color(lv_obj_t *obj, lv_color_t color, int selector)
-{ (void)obj; (void)color; (void)selector; }
-static lv_obj_t *jetkvm_screen_regulatory_screen(void) { return &regulatory_screen; }
 static lv_obj_t *jetkvm_screen_local_access_entry(void) { return NULL; }
-static lv_obj_t *jetkvm_screen_regulatory_list(void) { return &regulatory_list; }
 static lv_obj_t *scrolled;
 static void lv_obj_set_y(lv_obj_t *obj, int y) { (void)obj; (void)y; }
 static void lv_obj_set_width(lv_obj_t *obj, int width) { (void)obj; (void)width; }
@@ -155,7 +151,7 @@ int main(void)
     press(BUTTON_BOTTOM, 50);
     assert(wakes == 1 && backlight == LIT && !qr_open);
     backlight = DIMMED;
-    press(BUTTON_BOTTOM, 50);
+    press(BUTTON_BOTTOM, 850);
     assert(wakes == 2 && qr_open);
     press(BUTTON_BOTTOM, 50);
     assert(qr_open);
@@ -214,13 +210,13 @@ int main(void)
 
     /* Regulatory: a bottom tap scrolls its text, not the Status list; a top
      * tap goes back to the menu. */
-    active_screen = &regulatory_screen;
+    active_screen = &about_screen;
     item_count = 0;
     hold_accept = NULL;
     reset_counts();
     backlight = LIT;
     press(BUTTON_BOTTOM, 50);
-    assert(scrolled == &regulatory_list);
+    assert(scrolled == &list);
     press(BUTTON_TOP, 50);
     assert(menu_opens == 1);
 

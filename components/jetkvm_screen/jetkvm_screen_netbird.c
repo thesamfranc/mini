@@ -42,11 +42,11 @@ void jetkvm_screen_netbird_apply(uint8_t status)
         uint32_t color;
     } states[] = {
         [JETKVM_NB_HIDDEN] = {NULL, 0},
-        [JETKVM_NB_OFFLINE] = {"Offline", 0x808080},
-        [JETKVM_NB_CONNECTING] = {"Connecting", 0xeab308},
+        [JETKVM_NB_OFFLINE] = {"Offline", SCREEN_DISABLED},
+        [JETKVM_NB_CONNECTING] = {"Connecting", SCREEN_WARNING},
         [JETKVM_NB_CONNECTED] = {"Connected", SCREEN_FRESH_ENERGY},
-        [JETKVM_NB_ERROR] = {"Error", 0xef4444},
-        [JETKVM_NB_DEGRADED] = {"Degraded", 0xeab308},
+        [JETKVM_NB_ERROR] = {"Error", SCREEN_ERROR},
+        [JETKVM_NB_DEGRADED] = {"Degraded", SCREEN_WARNING},
     };
     static uint8_t previous;
     if (status >= sizeof(states) / sizeof(states[0])) status = 0;

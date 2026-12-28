@@ -74,7 +74,7 @@ To give a person the firmware of one pull request, add the label `test build` to
 https://jetkvm.com/test-build/pr-<number>
 ```
 
-That page installs the build over USB from a browser with Web Serial, and keeps the Mini's settings. The Mini needs **Menu > Advanced > USB Debugging: On** and a cable on its EXT port. The recovery page of the website puts the release back.
+That page installs the build over USB from a browser with Web Serial, and keeps the Mini's settings. The Mini needs **Control Center > USB Debugging enabled** and a cable on its EXT port. The recovery page of the website puts the release back.
 
 The workflow runs only for pull requests that the maintainer opened from a branch of this repository. To build a later commit, remove the label and add it again. A published build expires after 90 days.
 
