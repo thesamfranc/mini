@@ -10,7 +10,8 @@ cc -std=c11 -Wall -Wextra -Werror -I"$tmp" -I"$src/include" -Icomponents/jetkvm_
     -Icomponents/jetkvm_tailscale/tests/settings_host "$src/vpn.c" tools/netbird/test_vpn.c -o "$tmp/vpn"
 "$tmp/vpn"
 json=${CJSON_DIR:-managed_components/espressif__cjson/cJSON}
-sed -n '/^static bool join(/,/^static void reply(/{ /^static void reply(/!p; }' "$src/netbird.c" > "$tmp/web.inc"
+sed -n '/^bool jetkvm_access_on_wifi(/,/^}/p' components/jetkvm_access/jetkvm_access.c > "$tmp/web.inc"
+sed -n '/^static bool join(/,/^static void reply(/{ /^static void reply(/!p; }' "$src/netbird.c" >> "$tmp/web.inc"
 sed -n '/^bool require_no_rpc_params(/,/^}/p; /^static bool rpc_netbird_status(/,/^}/p; /^static bool rpc_netbird_change(/,/^}/p' \
     components/control_protocol/jetkvm_control.c >> "$tmp/web.inc"
 cc -std=c11 -Wall -Wextra -Werror -I"$tmp" -I"$src" -I"$src/include" -I"$json" \

@@ -232,7 +232,8 @@ static esp_err_t session_handler(httpd_req_t *req)
     webrtc_http_ipv4_t peer;
     webrtc_http_ipv4_t device;
     bool have_peer = request_ipv4(req, true, &peer);
-    bool have_device = request_ipv4(req, false, &device);
+    bool socket_device = request_ipv4(req, false, &device);
+    bool have_device = socket_device;
     if (!have_device) {
         have_device = ethernet_ipv4(&device);
     }
@@ -250,8 +251,9 @@ static esp_err_t session_handler(httpd_req_t *req)
         httpd_resp_set_status(req, "503 Service Unavailable");
         return httpd_resp_sendstr(req, "transport is not running");
     }
-    webrtc_transport_session_set_through_vpn(
-        session_id, jetkvm_access_socket_through_vpn(httpd_req_to_sockfd(req)));
+    webrtc_transport_session_set_origin(
+        session_id, httpd_req_to_sockfd(req),
+        socket_device ? device.octet : NULL, have_peer ? peer.octet : NULL);
     webrtc_http_candidate_policy_begin(
         candidate_policy(req), session_id, have_peer ? &peer : NULL,
         have_device ? &device : NULL);

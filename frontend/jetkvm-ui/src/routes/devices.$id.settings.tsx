@@ -180,7 +180,9 @@ export default function SettingsRoute() {
     <LinkButton to=".." size={size} theme="blank" LeadingIcon={CloseIcon} aria-label={m.close()} />
   );
 
-  const current = ["cloud", "netbird", "tailscale", "wireguard"].includes(section) ? "remote" : section;
+  const current = ["cloud", "netbird", "tailscale", "wireguard"].includes(section)
+    ? "remote"
+    : section;
   const active = clusters
     .flat()
     .filter(destination => current === destination.to || current.startsWith(`${destination.to}/`))

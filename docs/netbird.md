@@ -114,7 +114,8 @@ the affected session. Management can also select eager connections.
 
 ## Web enrollment
 
-On a trusted local network, sign in with the device password and open
+On the same trusted Wi-Fi subnet, open the Mini’s local IPv4 address,
+sign in with the device password and open
 **Settings → Remote Access → NetBird**. Remote and passwordless sessions
 cannot read enrollment data or change it. Use a trusted browser and a
 secure connection. Opening the page does not change the selected VPN.

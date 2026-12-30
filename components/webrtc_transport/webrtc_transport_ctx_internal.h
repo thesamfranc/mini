@@ -174,8 +174,9 @@ typedef struct {
     webrtc_h264_offer_profiles_t controlled_offer_h264_profiles;
     uint32_t local_access_epoch;
     /* The signaling connection of the session arrived on the device's
-     * address in a VPN (webrtc_transport_session_set_through_vpn()). */
+     * address in a VPN (webrtc_transport_session_set_origin()). */
     bool session_through_vpn;
+    bool session_on_wifi;
     webrtc_transport_session_role_t session_role;
     webrtc_transport_session_role_t active_peer_role;
     uint32_t session_playout_delay_session_id;

@@ -41,6 +41,22 @@ static int start(const char *key)
 uint8_t jetkvm_netbird_status(bool online) { assert(online); return phase; }
 bool jetkvm_netbird_address(uint8_t ip[4]) { memcpy(ip, (uint8_t[]){100,64,1,1}, 4); return true; }
 
+typedef int esp_netif_t;
+typedef struct { struct { uint32_t addr; } ip, netmask; } esp_netif_ip_info_t;
+static esp_netif_t sta;
+static esp_netif_ip_info_t wifi;
+static esp_netif_t *esp_netif_get_handle_from_ifkey(const char *id)
+{
+    return !strcmp(id, "WIFI_STA_DEF") ? &sta : NULL;
+}
+static bool esp_netif_is_netif_up(esp_netif_t *s) { return s == &sta; }
+static int esp_netif_get_ip_info(esp_netif_t *s, esp_netif_ip_info_t *out)
+{
+    assert(s == &sta);
+    *out = wifi;
+    return ESP_OK;
+}
+
 #include "web.inc"
 
 static jetkvm_control_context_t ctx;
@@ -78,6 +94,14 @@ static void finish(void)
 
 int main(void)
 {
+    const uint8_t lan[] = {192, 168, 0, 9}, client[] = {192, 168, 0, 2}, vpn[] = {100, 64, 1, 1};
+    assert(!jetkvm_access_on_wifi(lan, client));
+    memcpy(&wifi.ip.addr, lan, 4);
+    memcpy(&wifi.netmask.addr, (uint8_t[]){255, 255, 255, 0}, 4);
+    assert(jetkvm_access_on_wifi(lan, client));
+    assert(!jetkvm_access_on_wifi(NULL, client) && !jetkvm_access_on_wifi(lan, NULL));
+    assert(!jetkvm_access_on_wifi(vpn, client) && !jetkvm_access_on_wifi(lan, vpn));
+
     for (int i = 0; i < 2; ++i) {
         ctx.local_password_session = ctx.session_remote = i;
         cJSON *s = status();

@@ -42,7 +42,8 @@ esp_err_t webrtc_transport_websocket_session_create(uint32_t access_epoch, uint3
 /* Records for a local session that its signaling connection arrived on the
  * device's address in a VPN. A new session starts without it, so a cloud
  * session and a session from the local network never have it. */
-void webrtc_transport_session_set_through_vpn(uint32_t session_id, bool through_vpn);
+void webrtc_transport_session_set_origin(uint32_t session_id, int fd,
+                                         const uint8_t *local, const uint8_t *peer);
 bool webrtc_transport_is_tunnel_address(const uint8_t ipv4[4]);
 esp_err_t webrtc_transport_session_poll(uint32_t session_id, webrtc_signal_event_t *event,
                                         uint32_t *current_generation);

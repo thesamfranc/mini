@@ -136,8 +136,8 @@ export default function SettingsRemoteRoute() {
       title: m.tailscale_title(),
       icon: TailscaleIcon,
       description: m.tailscale_page_description(),
-      summary: tailscale,
-      supported: hasTailscale,
+      summary: hasTailscale ? tailscale : { status: m.peer_connection_disconnected() },
+      supported: hasTailscale || hasNetBird,
     },
     {
       id: "wireguard",

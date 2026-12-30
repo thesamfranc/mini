@@ -1149,6 +1149,7 @@
     "netbird_retry": "Check the setup key and management server. To enroll again, log out first.",
     "netbird_select": "Enable NetBird",
     "netbird_select_hint": "The Mini will stop any active Tailscale connection and restart in NetBird mode. Both registrations are kept.",
+    "netbird_tailscale_inactive": "Enable Tailscale in the control center on the Mini. After it restarts, reopen this page to manage Tailscale.",
     "netbird_waiting": "Applying changes…",
     "network_custom_domain": "Custom domain",
     "network_description": "How this JetKVM connects to your network.",
