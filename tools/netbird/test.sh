@@ -5,10 +5,20 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 src=components/jetkvm_netbird
 sed -n '/^uint8_t jetkvm_vpn_status(/,/^}/p' main/main.c > "$tmp/status.inc"
-sed -n '/^static bool vpn_restart_allowed(/,/^}/p' components/jetkvm_screen/jetkvm_screen.c >> "$tmp/status.inc"
+sed -n '/^bool jetkvm_vpn_restart_allowed(/,/^}/p' "$src/netbird.c" >> "$tmp/status.inc"
 cc -std=c11 -Wall -Wextra -Werror -I"$tmp" -I"$src/include" -Icomponents/jetkvm_screen/include \
     -Icomponents/jetkvm_tailscale/tests/settings_host "$src/vpn.c" tools/netbird/test_vpn.c -o "$tmp/vpn"
 "$tmp/vpn"
+json=${CJSON_DIR:-managed_components/espressif__cjson/cJSON}
+sed -n '/^bool jetkvm_access_on_wifi(/,/^}/p' components/jetkvm_access/jetkvm_access.c > "$tmp/web.inc"
+sed -n '/^static bool join(/,/^static void reply(/{ /^static void reply(/!p; }' "$src/netbird.c" >> "$tmp/web.inc"
+sed -n '/^bool require_no_rpc_params(/,/^}/p; /^static bool rpc_netbird_status(/,/^}/p; /^static bool rpc_netbird_change(/,/^}/p' \
+    components/control_protocol/jetkvm_control.c >> "$tmp/web.inc"
+cc -std=c11 -Wall -Wextra -Werror -I"$tmp" -I"$src" -I"$src/include" -I"$json" \
+    -Icomponents/control_protocol -Icomponents/control_protocol/include -Icomponents/jetkvm_screen/include \
+    -Icomponents/jetkvm_tailscale/tests/settings_host "$src/policy.c" tools/netbird/test_web.c \
+    "$json/cJSON.c" -lm -o "$tmp/web"
+"$tmp/web"
 ts=components/jetkvm_tailscale
 cc -std=c11 -Wall -Wextra -Werror -Wno-sign-compare -DJETKVM_NETBIRD=1 \
     -I"$ts/tests/settings_host" -I"$ts/include" -Icomponents/control_protocol/include \

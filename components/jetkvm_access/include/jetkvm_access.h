@@ -89,6 +89,9 @@ const char *jetkvm_access_set_local_access(bool enabled);
 void jetkvm_access_set_vpn_address(bool (*address)(uint8_t ipv4[4]));
 /* True when the connection of `fd` arrived on that address. */
 bool jetkvm_access_socket_through_vpn(int fd);
+#ifdef JETKVM_NETBIRD
+bool jetkvm_access_on_wifi(const uint8_t *local, const uint8_t *peer);
+#endif
 /* False for a connection that local network access off does not admit. The
  * web server closes such a connection when it opens; the Host check closes
  * one that was open before the setting turned off. */

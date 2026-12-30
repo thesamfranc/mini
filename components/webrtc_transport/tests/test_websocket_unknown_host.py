@@ -83,8 +83,9 @@ static esp_err_t webrtc_transport_websocket_session_create(uint32_t epoch,uint32
  assert(epoch==3);++sessions;*session=5;*generation=2;return ESP_OK;
 }
 static bool socket_ipv4(int fd,bool peer,webrtc_http_ipv4_t *address) {(void)fd;(void)peer;(void)address;return false;}
-static void webrtc_transport_session_set_through_vpn(uint32_t session,bool vpn) {(void)session;(void)vpn;}
-static bool jetkvm_access_socket_through_vpn(int fd) {(void)fd;return false;}
+static void webrtc_transport_session_set_origin(uint32_t session,int fd,const uint8_t *local,const uint8_t *peer) {
+    (void)session;(void)fd;(void)local;(void)peer;
+}
 static void webrtc_http_candidate_policy_begin(webrtc_http_candidate_policy_t *p,uint32_t session,
     const webrtc_http_ipv4_t *peer,const webrtc_http_ipv4_t *device) {(void)p;(void)session;(void)peer;(void)device;}
 static bool webrtc_transport_is_tunnel_address(const uint8_t *address) {(void)address;return false;}

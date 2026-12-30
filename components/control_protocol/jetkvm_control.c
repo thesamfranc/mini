@@ -248,7 +248,60 @@ bool copy_json_string(const cJSON *item, char *output,
     return true;
 }
 
+#ifdef JETKVM_NETBIRD
+#include "jetkvm_netbird.h"
+
+static bool rpc_netbird_status(const jetkvm_control_context_t *context,
+                               const cJSON *params, rpc_dispatch_result_t *dispatch)
+{
+    if (!require_no_rpc_params(params, dispatch)) return true;
+    cJSON *result = cJSON_CreateObject();
+    bool allowed = context->local_password_session && !context->session_remote;
+    if (!result || !cJSON_AddBoolToObject(result, "manageable", allowed)) goto fail;
+    if (allowed) {
+        jetkvm_netbird_info_t info;
+        jetkvm_netbird_info(&info);
+        if (!cJSON_AddStringToObject(result, "state", info.state) ||
+            !cJSON_AddStringToObject(result, "managementURL", info.origin) ||
+            !cJSON_AddStringToObject(result, "ip", info.ip) ||
+            !cJSON_AddBoolToObject(result, "enabled", info.enabled) ||
+            !cJSON_AddBoolToObject(result, "configured", info.configured) ||
+            !cJSON_AddBoolToObject(result, "busy", info.busy) ||
+            !cJSON_AddBoolToObject(result, "failed", info.failed)) goto fail;
+    }
+    dispatch->result = result;
+    return true;
+fail:
+    cJSON_Delete(result);
+    return false;
+}
+
+static bool rpc_netbird_change(const jetkvm_control_context_t *context,
+                               const cJSON *params, rpc_dispatch_result_t *dispatch)
+{
+    const char *action = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(params, "action"));
+    const char *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(params, "managementURL"));
+    char *key = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(params, "setupKey"));
+    bool accepted = context->local_password_session && !context->session_remote &&
+        action && cJSON_IsObject(params) &&
+        cJSON_GetArraySize(params) == (!strcmp(action, "join") ? 3 : 1) &&
+        jetkvm_netbird_request(action, url, key);
+    if (key) explicit_bzero(key, strlen(key));
+    if (!accepted) {
+        dispatch->error_code = -32000;
+        dispatch->error_message = "NetBird change refused";
+        return true;
+    }
+    dispatch->result = cJSON_CreateTrue();
+    return dispatch->result != NULL;
+}
+#endif
+
 static const rpc_method_t s_rpc_methods[] = {
+#ifdef JETKVM_NETBIRD
+    { "getNetBirdStatus", rpc_netbird_status },
+    { "setNetBirdConfig", rpc_netbird_change },
+#endif
     { "ping", rpc_ping },
     { "reboot", rpc_reboot },
     { "getDeviceID", rpc_get_device_id },

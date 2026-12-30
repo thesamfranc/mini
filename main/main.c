@@ -1283,6 +1283,7 @@ void app_main(void)
 
 #ifdef JETKVM_NETBIRD
     jetkvm_vpn_load();
+    jetkvm_netbird_load();
 #endif
     p4_device_set_wake_on_lan_available(false);
     ret = jetkvm_wol_init();

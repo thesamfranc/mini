@@ -57,6 +57,7 @@ const SettingsOsServicesRoute = lazy(() => import("@routes/devices.$id.settings.
 const SettingsRemoteRoute = lazy(() => import("@routes/devices.$id.settings.remote"));
 const SettingsCloudRoute = lazy(() => import("@routes/devices.$id.settings.cloud"));
 const SettingsWireguardRoute = lazy(() => import("@routes/devices.$id.settings.wireguard"));
+const SettingsNetBirdRoute = lazy(() => import("@routes/devices.$id.settings.netbird"));
 const SettingsTailscaleRoute = lazy(() => import("@routes/devices.$id.settings.tailscale"));
 const SettingsAgentsRoute = lazy(() => import("@routes/devices.$id.settings.agents"));
 const SettingsAppearanceRoute = lazy(() => import("@routes/devices.$id.settings.appearance"));
@@ -246,6 +247,10 @@ const getDeviceRoute = (r: Omit<RouteObject, "children" | "index">): RouteObject
         {
           path: "wireguard",
           element: <SettingsWireguardRoute />,
+        },
+        {
+          path: "netbird",
+          element: <SettingsNetBirdRoute />,
         },
         {
           path: "tailscale",

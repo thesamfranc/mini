@@ -1748,8 +1748,15 @@ int peer_on_data(esp_peer_data_frame_t *frame, void *arg)
         portENTER_CRITICAL(&ctx->lock);
         bool current = rpc_input_generation && rpc_event_session_current_locked(ctx) &&
             ctx->generation == rpc_input_generation && ctx->session_id == input_session_id;
+#ifdef JETKVM_NETBIRD
+        bool local_wifi = ctx->session_on_wifi;
+#endif
         portEXIT_CRITICAL(&ctx->lock);
         bool admitted = current && (rpc_cloud_authority || access_locked);
+#ifdef JETKVM_NETBIRD
+        control_context.local_password_session =
+            admitted && access_locked && local_wifi && !rpc_remote && jetkvm_access_password_enabled();
+#endif
         const rpc_worker_origin_t origin = {
             .session_id = input_session_id,
             .generation = rpc_input_generation,

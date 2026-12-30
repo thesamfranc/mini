@@ -81,6 +81,9 @@ static cJSON *device_capabilities_json(const jetkvm_control_context_t *context)
         !add_capability(result, s_default_local_display.buttons, "display_buttons") ||
         !add_capability(result, s_default_local_display.set_rotation != NULL,
                         "display_quarter_turns") ||
+#ifdef JETKVM_NETBIRD
+        !add_capability(result, true, "netbird") ||
+#endif
         !add_capability(result, ts->get_status && ts->get_config && ts->set_config, "tailscale") ||
         !add_capability(result, s_default_usb_debugging.get && s_default_usb_debugging.set,
                         "usb_debugging") ||

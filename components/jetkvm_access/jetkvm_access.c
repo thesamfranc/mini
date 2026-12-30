@@ -12,6 +12,9 @@
 #include <strings.h>
 #include "cJSON.h"
 #include "esp_log.h"
+#ifdef JETKVM_NETBIRD
+#include "esp_netif.h"
+#endif
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -271,6 +274,20 @@ void jetkvm_access_set_vpn_address(bool (*address)(uint8_t ipv4[4]))
 {
     s_vpn_address = address;
 }
+#ifdef JETKVM_NETBIRD
+bool jetkvm_access_on_wifi(const uint8_t *local, const uint8_t *peer)
+{
+    if (!local || !peer) return false;
+    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t ip;
+    if (!sta || !esp_netif_is_netif_up(sta) || esp_netif_get_ip_info(sta, &ip) != ESP_OK ||
+        !ip.ip.addr || !ip.netmask.addr || memcmp(local, &ip.ip.addr, 4)) return false;
+    uint32_t address;
+    memcpy(&address, peer, 4);
+    return ((address ^ ip.ip.addr) & ip.netmask.addr) == 0;
+}
+#endif
+
 bool jetkvm_access_socket_through_vpn(int fd)
 {
     struct sockaddr_storage local;

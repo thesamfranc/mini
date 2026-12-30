@@ -12,8 +12,9 @@ import { m } from "@localizations/messages.js";
 export default function SettingsTailscaleRoute() {
   const navigate = useNavigate();
   const tailscale = useCapability("tailscale");
+  const hasNetBird = useCapability("netbird");
   const reported = useDeviceStore(state => state.capabilities !== null);
-  if (reported && !tailscale) return <Navigate to="../general" replace />;
+  if (reported && !tailscale && !hasNetBird) return <Navigate to="../general" replace />;
   return (
     <div className="space-y-4">
       <SettingsPageHeader
@@ -21,14 +22,20 @@ export default function SettingsTailscaleRoute() {
         title={m.tailscale_title()}
         description={m.tailscale_page_description()}
       />
-      <Card>
-        <div className="flex items-center gap-3 rounded p-4">
-          <LuTriangleAlert className="h-5 w-5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
-          <p className="text-sm font-medium text-amber-800 dark:text-amber-200">
-            {m.tailscale_experimental()}
-          </p>
-        </div>
-      </Card>
+      {hasNetBird && !tailscale ? (
+        <Card>
+          <p className="p-4 text-sm text-ink-muted">{m.netbird_tailscale_inactive()}</p>
+        </Card>
+      ) : (
+        <Card>
+          <div className="flex items-center gap-3 rounded p-4">
+            <LuTriangleAlert className="h-5 w-5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
+            <p className="text-sm font-medium text-amber-800 dark:text-amber-200">
+              {m.tailscale_experimental()}
+            </p>
+          </div>
+        </Card>
+      )}
       {tailscale && <TailscaleCard />}
     </div>
   );
