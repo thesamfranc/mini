@@ -112,7 +112,29 @@ a peer via Signal. One initial packet per peer can wait up to 12 seconds
 for relay setup. Applications must handle loss and retry. GO_IDLE retires
 the affected session. Management can also select eager connections.
 
-## NetBird enrollment and operation
+## Web enrollment
+
+On a trusted local network, sign in with the device password and open
+**Settings → Remote Access → NetBird**. Remote and passwordless sessions
+cannot read enrollment data or change it. Use a trusted browser and a
+secure connection. Opening the page does not change the selected VPN.
+
+- Connect selects NetBird and stops Tailscale. If already enrolled, the
+  device reuses its peer identity. Otherwise, after restart, open the local
+  page again and enter the HTTPS management origin (no path) and a one-use
+  setup key for a restricted peer group. The form clears the key on submit.
+  Wait for Connected before relying on the link.
+- Disconnect keeps the enrollment. Connect, disconnect and log out reboot
+  the Mini and briefly interrupt HDMI and USB. Keep local recovery access.
+- Log out while NetBird is selected to erase its local identity, including
+  an incomplete enrollment. Revoke the peer and unused keys on the server
+  separately. Check the management origin, Wi-Fi and server reachability
+  before replacing a failed enrollment.
+
+API access still requires a separate [token](api.md). NetBird peers cannot
+open this settings page. The USB method below remains available for recovery.
+
+## USB enrollment and operation
 
 1. Set a strong local password and finish Wi-Fi setup on a trusted network.
    Enable [API access](api.md) and issue a short-lived least-privilege token.
@@ -164,7 +186,7 @@ command, inspect status before any retry. Status is diagnostic only.
 Test a second permitted peer, an ungranted peer, one-way initiation, live
 revocation, reconnect and map capacity in an isolated group. Keep installation
 media on microSD. The HTTP dispatch hook limits NetBird requests to the existing API handler.
-No new web provisioning route is added.
+Enrollment uses authenticated local WebRTC control messages.
 
 ## Verification
 
@@ -193,6 +215,7 @@ The optional source archive is pinned by commit and SHA-256 in
 relay identification and the WebSocket handshake. The protocol algorithms
 remain upstream implementations. The dependency is Apache-2.0 with separate
 [third-party terms](https://github.com/insight-it-gmbh/netbird-esp32/blob/3d416effdd8978b7388ccfba22440bfe13cbcec5/THIRD_PARTY_NOTICES.md).
-Run `bash tools/netbird/test.sh` with clang and compiler-rt on Linux.
+Run `bash tools/netbird/test.sh` with clang and compiler-rt on Linux after
+ESP-IDF reconfiguration, or set `CJSON_DIR` to the managed cJSON source directory.
 Include the generated work-netbird-notices directory and the project's
 notices with any distributed binary.

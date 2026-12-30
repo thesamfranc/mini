@@ -818,6 +818,7 @@ export type Capability =
   | "tls" // HTTPS listener with a selectable certificate
   | "local_loopback" // web UI can be limited to the loopback interface
   | "log_level" // default log level can be changed
+  | "netbird"
   | "tailscale" // Tailscale client
   | "wireguard"
   | "os_services" // USB link to the OS Services sender on the remote host (clipboard, file drop, shell)

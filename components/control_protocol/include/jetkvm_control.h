@@ -1604,6 +1604,7 @@ typedef struct {
     /** Per request: a JetKVM Cloud session, or a session whose signaling
      *  connection arrived on the device's address in a VPN. */
     bool session_remote;
+    bool local_password_session;
 } jetkvm_control_context_t;
 
 /** `context` supplies the providers the capability list is derived from;

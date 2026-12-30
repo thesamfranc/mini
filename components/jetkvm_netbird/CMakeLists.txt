@@ -1,7 +1,7 @@
 idf_component_register(SRCS "netbird.c" "route.c" "policy.c" "vpn.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "../jetkvm_screen/include"
-    PRIV_REQUIRES jetkvm_time_sync netbird_lite jetkvm_usb_debugging esp_netif esp_hal_usb
+    PRIV_REQUIRES jetkvm_ota app_update jetkvm_time_sync netbird_lite jetkvm_usb_debugging esp_netif esp_hal_usb
                   esp_system lwip nvs_flash freertos)
 
 if(NOT CMAKE_BUILD_EARLY_EXPANSION AND NOT CONFIG_LWIP_ESP_NETIF_CLIENT_DATA)

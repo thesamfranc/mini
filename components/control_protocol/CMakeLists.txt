@@ -22,6 +22,7 @@ idf_component_register(
          "rpc_os_services.c"
          "rpc_api_access.c"
     INCLUDE_DIRS "include"
+    PRIV_INCLUDE_DIRS "../jetkvm_netbird/include"
     REQUIRES espressif__cjson
     PRIV_REQUIRES jetkvm_virtual_media
 )

@@ -1750,6 +1750,10 @@ int peer_on_data(esp_peer_data_frame_t *frame, void *arg)
             ctx->generation == rpc_input_generation && ctx->session_id == input_session_id;
         portEXIT_CRITICAL(&ctx->lock);
         bool admitted = current && (rpc_cloud_authority || access_locked);
+#ifdef JETKVM_NETBIRD
+        control_context.local_password_session =
+            admitted && access_locked && !rpc_remote && jetkvm_access_password_enabled();
+#endif
         const rpc_worker_origin_t origin = {
             .session_id = input_session_id,
             .generation = rpc_input_generation,

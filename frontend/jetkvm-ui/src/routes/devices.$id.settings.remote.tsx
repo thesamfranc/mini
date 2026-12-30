@@ -3,8 +3,10 @@ import { ShieldNetworkIcon } from "@solar-icons/react/linear/shield-network";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 
+import { netBirdSummary } from "@/utils/netbird";
 import { peerState, type WireguardStatus } from "@/utils/wireguard";
 import { JetKVMMarkIcon, TailscaleIcon } from "@components/Icons";
+import { NetBirdIcon } from "@components/NetBirdIcon";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 import { type TailscaleStatus, useCapability } from "@hooks/stores";
@@ -105,6 +107,8 @@ function useStatus<T>(
 
 export default function SettingsRemoteRoute() {
   const { request } = useJsonRpc();
+  const hasNetBird = useCapability("netbird");
+  const netbird = useStatus(request, "getNetBirdStatus", netBirdSummary, hasNetBird);
   const hasTailscale = useCapability("tailscale");
   const hasWireguard = useCapability("wireguard");
   const cloud = useStatus(request, "getCloudState", cloudSummary);
@@ -118,6 +122,14 @@ export default function SettingsRemoteRoute() {
       icon: JetKVMMarkIcon,
       description: m.welcome_remote_cloud(),
       summary: cloud,
+    },
+    {
+      id: "netbird",
+      title: "NetBird",
+      icon: NetBirdIcon,
+      description: m.netbird_description(),
+      summary: netbird,
+      supported: hasNetBird,
     },
     {
       id: "tailscale",

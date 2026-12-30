@@ -87,20 +87,20 @@ static void toggle(jetkvm_vpn_mode_t provider, jetkvm_vpn_mode_t expected)
 int main(void)
 {
     ota_result = ESP_ERR_NOT_FOUND;
-    assert(vpn_restart_allowed());
+    assert(jetkvm_vpn_restart_allowed());
     slot.subtype++;
-    assert(!vpn_restart_allowed());
+    assert(!jetkvm_vpn_restart_allowed());
     ota_result = ESP_FAIL;
-    assert(!vpn_restart_allowed());
+    assert(!jetkvm_vpn_restart_allowed());
     ota_result = ESP_OK;
     for (image = ESP_OTA_IMG_NEW; image <= ESP_OTA_IMG_UNDEFINED; image++)
-        assert(vpn_restart_allowed() == (image == ESP_OTA_IMG_VALID || image == ESP_OTA_IMG_UNDEFINED));
+        assert(jetkvm_vpn_restart_allowed() == (image == ESP_OTA_IMG_VALID || image == ESP_OTA_IMG_UNDEFINED));
     image = ESP_OTA_IMG_VALID;
     esp_partition_t next = {ESP_PARTITION_SUBTYPE_APP_OTA_0, 0x610000};
     boot = &next;
-    assert(!vpn_restart_allowed());
+    assert(!jetkvm_vpn_restart_allowed());
     boot = NULL;
-    assert(!vpn_restart_allowed());
+    assert(!jetkvm_vpn_restart_allowed());
     assert(jetkvm_vpn_status(true) == JETKVM_NB_HIDDEN);
     assert(!jetkvm_vpn_save_toggle(VPN_TAILSCALE));
     jetkvm_vpn_load();
