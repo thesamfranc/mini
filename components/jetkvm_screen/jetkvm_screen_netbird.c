@@ -6,11 +6,10 @@
 #include "jetkvm_vpn.h"
 #include "jetkvm_screen_controls.h"
 #endif
+#include "assets/vpn_marks.h"
 #include "lvgl.h"
 #include "ui/screens.h"
 #include "ui/styles.h"
-
-extern const lv_image_dsc_t netbird_mark;
 
 static lv_obj_t *row, *value;
 
@@ -31,11 +30,12 @@ static void create_row(void)
     add_style_flow_row_space_between(row);
     lv_obj_t *indicator = container(row, LV_SIZE_CONTENT);
     add_style_flow_row_start_center(indicator);
+    lv_obj_set_style_pad_column(indicator, 3, 0);
     bool tailscale = false;
 #ifdef JETKVM_NETBIRD
     tailscale = jetkvm_vpn_mode() == VPN_TAILSCALE || jetkvm_vpn_mode() == VPN_OFF_TAILSCALE;
 #endif
-    if (!tailscale) lv_image_set_src(lv_image_create(indicator), &netbird_mark);
+    lv_image_set_src(lv_image_create(indicator), tailscale ? &tailscale_mark : &netbird_mark);
     lv_obj_t *name = lv_label_create(indicator);
     add_style_label_font16(name);
     lv_label_set_text_static(name, tailscale ? "Tailscale" : "NetBird");

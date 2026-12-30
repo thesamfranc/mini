@@ -15,6 +15,7 @@ idf_component_register(
         "jetkvm_screen_usb_debugging.c"
         "jetkvm_screen_netbird.c"
         "assets/netbird_mark.c"
+        "assets/tailscale_mark.c"
         "jetkvm_screen_local_access.c"
         "jetkvm_screen_regulatory.c"
         "jetkvm_screen_access_point.c"

@@ -20,6 +20,7 @@ typedef struct {
 } control_t;
 
 #ifdef JETKVM_NETBIRD
+#include "assets/vpn_marks.h"
 #include "jetkvm_vpn.h"
 #include "include/jetkvm_netbird_status.h"
 #include "ui/ui.h"
@@ -94,7 +95,11 @@ void jetkvm_screen_controls_init(void)
         const char *name = i ? "Tailscale" : "NetBird";
         lv_obj_t *b = vpn_buttons[i] = lv_button_create(grid);
         lv_label_create(b);
-        tile(b, name, name, "Hold to toggle + reboot", SCREEN_TOGGLE_OFF);
+        tile(b, "VPN", name, "Hold to toggle + reboot", SCREEN_TOGGLE_OFF);
+        lv_obj_align(lv_obj_get_child(b, 0), LV_ALIGN_CENTER, 12, 0);
+        lv_obj_t *mark = lv_image_create(b);
+        lv_image_set_src(mark, i ? &tailscale_mark : &netbird_mark);
+        lv_obj_align(mark, LV_ALIGN_CENTER, -20, 0);
         lv_obj_add_event_cb(b, vpn_clicked, LV_EVENT_CLICKED, NULL);
     }
     jetkvm_screen_vpn_refresh(0);

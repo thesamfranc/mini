@@ -127,6 +127,7 @@ static int render_screen(const char *output_dir, int id, const char *name)
 }
 
 #ifdef JETKVM_NETBIRD
+#include "assets/vpn_marks.h"
 #include "jetkvm_vpn.h"
 #include "jetkvm_screen_controls.h"
 static jetkvm_vpn_mode_t mode;
@@ -153,6 +154,16 @@ static int render_vpn(const char *dir)
             snprintf(name, sizeof(name), "controls-%u-%u", local, i);
             jetkvm_screen_vpn_refresh(local ? JETKVM_NB_CONNECTING : JETKVM_NB_CONNECTED);
             if (render_active(dir, SCREEN_ID_MENU_ADVANCED_SCREEN, name)) return 1;
+            lv_obj_t *mark = lv_obj_get_child(b, 1);
+            lv_obj_t *vpn = lv_obj_get_child(b, 0);
+            if (!mark || lv_image_get_src(mark) != (i ? &tailscale_mark : &netbird_mark) ||
+                strcmp(lv_label_get_text(vpn), "VPN")) return 1;
+            lv_area_t button, logo, text;
+            lv_obj_get_coords(b, &button);
+            lv_obj_get_coords(mark, &logo);
+            lv_obj_get_coords(vpn, &text);
+            if (logo.x1 < button.x1 || logo.x2 >= text.x1 || text.x2 > button.x2 ||
+                logo.y1 < button.y1 || logo.y2 > button.y2) return 1;
             lv_area_t grid, last;
             lv_obj_get_content_coords(lv_obj_get_parent(b), &grid);
             lv_obj_get_coords(objects.menu_btn_advanced_reset_config, &last);
@@ -170,6 +181,11 @@ static int render_vpn(const char *dir)
         jetkvm_screen_netbird_apply(status);
         lv_obj_t *row = lv_obj_get_child(objects.home_status_container, -1);
         lv_obj_t *value = lv_obj_get_child(row, 1);
+        lv_obj_t *indicator = lv_obj_get_child(row, 0);
+        bool ts = mode == VPN_TAILSCALE || mode == VPN_OFF_TAILSCALE;
+        if (lv_obj_get_child_count(indicator) != 2 ||
+            lv_image_get_src(lv_obj_get_child(indicator, 0)) != (ts ? &tailscale_mark : &netbird_mark) ||
+            strcmp(lv_label_get_text(lv_obj_get_child(indicator, 1)), ts ? "Tailscale" : "NetBird")) return 1;
         for (unsigned angle = 0; angle < 360; angle += 90) {
             char name[48];
             snprintf(name, sizeof(name), "vpn-%s-%u", lv_label_get_text(value), angle);
@@ -181,7 +197,7 @@ static int render_vpn(const char *dir)
             lv_obj_get_coords(lv_obj_get_child(row, 0), &icon);
             lv_obj_get_content_coords(objects.home_info_container, &info);
             lv_obj_get_coords(wifi, &network);
-            if (label.x1 <= icon.x2 || label.x2 > bounds.x2 || label.y2 > bounds.y2 ||
+            if (label.x1 <= icon.x2 + 6 || label.x2 > bounds.x2 || label.y2 > bounds.y2 ||
                 icon.y2 > bounds.y2 || network.y2 > info.y2) {
                 fprintf(stderr, "%s clipped: icon %d label %d,%d bounds %d\n",
                         name, icon.x2, label.x1, label.x2, bounds.x2);

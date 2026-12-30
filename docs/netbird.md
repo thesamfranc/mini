@@ -19,8 +19,11 @@ The overlay address belongs to the P4.
 
 ## Control Center
 
-Open Control Center with the top button. Tap Down to move between NetBird
-and Tailscale. Hold Down for 700 ms to select the highlighted network or
+Open Control Center with the top button. The two VPN tiles show the NetBird
+logo on the left and the Tailscale logo on the right. Tap Down to move
+between them. The caption names the highlighted provider. Home shows the
+last provider's logo and full name alongside its status.
+Hold Down for 700 ms to select the highlighted network or
 hold the selected one again to turn VPN off. Each change restarts the Mini,
 briefly interrupting video and USB. Wait for OTA verification to finish
 before switching. If a change is refused, check Home and retry after the
@@ -30,7 +33,7 @@ Only one client starts per boot. An upgrade without a selector keeps NetBird
 and its existing enrollment. One NVS value stores the boot selection and
 the last provider when off. Switching does not log out either account.
 An invalid selection starts neither client. A failed connection never starts
-the other client. Home reports the last provider and its connection state.
+the other client.
 The hotspot screen keeps its setup information.
 
 ### Private Tailscale access
