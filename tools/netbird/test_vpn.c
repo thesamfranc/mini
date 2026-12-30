@@ -57,6 +57,22 @@ static uint8_t jetkvm_netbird_status(bool online)
     assert(jetkvm_vpn_mode() == VPN_NETBIRD);
     return online ? JETKVM_NB_CONNECTED : JETKVM_NB_OFFLINE;
 }
+typedef struct { int subtype; uint32_t address; } esp_partition_t;
+typedef enum { ESP_OTA_IMG_NEW, ESP_OTA_IMG_PENDING_VERIFY, ESP_OTA_IMG_VALID,
+               ESP_OTA_IMG_INVALID, ESP_OTA_IMG_ABORTED, ESP_OTA_IMG_UNDEFINED } esp_ota_img_states_t;
+enum { ESP_ERR_NOT_FOUND = 0x105, ESP_PARTITION_SUBTYPE_APP_OTA_0 = 0x10 };
+static esp_partition_t slot = {ESP_PARTITION_SUBTYPE_APP_OTA_0, 0x10000};
+static esp_partition_t *boot = &slot;
+static esp_ota_img_states_t image;
+static esp_err_t ota_result;
+static const esp_partition_t *esp_ota_get_running_partition(void) { return &slot; }
+static const esp_partition_t *esp_ota_get_boot_partition(void) { return boot; }
+static esp_err_t esp_ota_get_state_partition(const esp_partition_t *part, esp_ota_img_states_t *state)
+{
+    assert(part == &slot);
+    *state = image;
+    return ota_result;
+}
 #include "status.inc"
 
 static void toggle(jetkvm_vpn_mode_t provider, jetkvm_vpn_mode_t expected)
@@ -70,6 +86,21 @@ static void toggle(jetkvm_vpn_mode_t provider, jetkvm_vpn_mode_t expected)
 
 int main(void)
 {
+    ota_result = ESP_ERR_NOT_FOUND;
+    assert(vpn_restart_allowed());
+    slot.subtype++;
+    assert(!vpn_restart_allowed());
+    ota_result = ESP_FAIL;
+    assert(!vpn_restart_allowed());
+    ota_result = ESP_OK;
+    for (image = ESP_OTA_IMG_NEW; image <= ESP_OTA_IMG_UNDEFINED; image++)
+        assert(vpn_restart_allowed() == (image == ESP_OTA_IMG_VALID || image == ESP_OTA_IMG_UNDEFINED));
+    image = ESP_OTA_IMG_VALID;
+    esp_partition_t next = {ESP_PARTITION_SUBTYPE_APP_OTA_0, 0x610000};
+    boot = &next;
+    assert(!vpn_restart_allowed());
+    boot = NULL;
+    assert(!vpn_restart_allowed());
     assert(jetkvm_vpn_status(true) == JETKVM_NB_HIDDEN);
     assert(!jetkvm_vpn_save_toggle(VPN_TAILSCALE));
     jetkvm_vpn_load();

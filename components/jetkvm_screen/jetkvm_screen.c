@@ -495,6 +495,20 @@ static bool local_access_turn_on(void)
     return stored;
 }
 
+#ifdef JETKVM_NETBIRD
+static bool vpn_restart_allowed(void)
+{
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    const esp_partition_t *boot = esp_ota_get_boot_partition();
+    if (!running || !boot || running->address != boot->address) return false;
+    esp_ota_img_states_t state;
+    esp_err_t err = esp_ota_get_state_partition(running, &state);
+    /* A USB bootstrap boots ota_0 with blank OTA data. */
+    if (err == ESP_ERR_NOT_FOUND) return running->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0;
+    return err == ESP_OK && (state == ESP_OTA_IMG_VALID || state == ESP_OTA_IMG_UNDEFINED);
+}
+#endif
+
 /* Runs on its own internal-RAM stack: the screen task's stack lives in PSRAM
  * and the factory reset, USB debugging and local network access write NVS,
  * which disables the external cache. */
@@ -520,13 +534,11 @@ static void screen_rpc_worker(void *arg)
         }
 #ifdef JETKVM_NETBIRD
     } else if (!strcmp(method, "toggleTailscale") || !strcmp(method, "toggleNetBird")) {
-        const esp_partition_t *running = esp_ota_get_running_partition();
-        esp_ota_img_states_t state;
-        if (running && esp_ota_get_state_partition(running, &state) == ESP_OK &&
-            state == ESP_OTA_IMG_VALID && jetkvm_ota_side_download_begin(NULL, NULL)) {
+        if (jetkvm_ota_side_download_begin(NULL, NULL)) {
             jetkvm_vpn_mode_t requested = !strcmp(method, "toggleTailscale") ?
                                          VPN_TAILSCALE : VPN_NETBIRD;
-            if (!jetkvm_ota_is_update_pending() && jetkvm_vpn_save_toggle(requested))
+            if (!jetkvm_ota_is_update_pending() && vpn_restart_allowed() &&
+                jetkvm_vpn_save_toggle(requested))
                 esp_restart();
             jetkvm_ota_side_download_end();
         }

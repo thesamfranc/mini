@@ -5,6 +5,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 src=components/jetkvm_netbird
 sed -n '/^uint8_t jetkvm_vpn_status(/,/^}/p' main/main.c > "$tmp/status.inc"
+sed -n '/^static bool vpn_restart_allowed(/,/^}/p' components/jetkvm_screen/jetkvm_screen.c >> "$tmp/status.inc"
 cc -std=c11 -Wall -Wextra -Werror -I"$tmp" -I"$src/include" -Icomponents/jetkvm_screen/include \
     -Icomponents/jetkvm_tailscale/tests/settings_host "$src/vpn.c" tools/netbird/test_vpn.c -o "$tmp/vpn"
 "$tmp/vpn"
