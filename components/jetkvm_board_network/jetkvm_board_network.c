@@ -3,7 +3,7 @@
 #include "jetkvm_network_settings.h"
 #include "jetkvm_mac_address.h"
 #ifdef JETKVM_NETBIRD
-#include "jetkvm_netbird.h"
+#include "jetkvm_vpn.h"
 #endif
 
 #include <inttypes.h>
@@ -459,7 +459,7 @@ static void screen_update_dynamic_state(jetkvm_screen_state_t *state)
 {
     screen_network_apply(state);
 #ifdef JETKVM_NETBIRD
-    state->netbird_status = jetkvm_netbird_status(state->network_connected);
+    state->netbird_status = jetkvm_vpn_status(state->network_connected);
 #endif
     state->hdmi_connected = jetkvm_video_is_hdmi_connected();
     jetkvm_usb_hid_state_t usb_state = {0};

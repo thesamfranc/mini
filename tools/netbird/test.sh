@@ -4,6 +4,17 @@ cd "$(dirname "$0")/../.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 src=components/jetkvm_netbird
+sed -n '/^uint8_t jetkvm_vpn_status(/,/^}/p' main/main.c > "$tmp/status.inc"
+cc -std=c11 -Wall -Wextra -Werror -I"$tmp" -I"$src/include" -Icomponents/jetkvm_screen/include \
+    -Icomponents/jetkvm_tailscale/tests/settings_host "$src/vpn.c" tools/netbird/test_vpn.c -o "$tmp/vpn"
+"$tmp/vpn"
+ts=components/jetkvm_tailscale
+cc -std=c11 -Wall -Wextra -Werror -Wno-sign-compare -DJETKVM_NETBIRD=1 \
+    -I"$ts/tests/settings_host" -I"$ts/include" -Icomponents/control_protocol/include \
+    -Icomponents/jetkvm_network_settings/include -Ithird_party/microlink/components/microlink/include \
+    "$ts/tailscale_config.c" "$ts/tests/test_tailscale_worker.c" -o "$tmp/worker"
+TEST_BROWSER_LOGIN=1 "$tmp/worker"
+"$tmp/worker"
 cc -std=c11 -Wall -Wextra -Werror -I"$src" "$src/policy.c" tools/netbird/test_policy.c -o "$tmp/policy"
 "$tmp/policy"
 revision=$(awk '/^set\(revision / {print substr($2,1,40)}' cmake/netbird.cmake)

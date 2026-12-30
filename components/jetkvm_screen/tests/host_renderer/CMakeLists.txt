@@ -98,8 +98,16 @@ target_compile_options(jetkvm_ui PUBLIC
     -Wno-unused-parameter
 )
 
+if(JETKVM_NETBIRD)
+    target_compile_definitions(jetkvm_ui PUBLIC JETKVM_NETBIRD=1)
+    target_include_directories(jetkvm_ui PUBLIC "${REPO_DIR}/components/jetkvm_netbird/include")
+endif()
 add_executable(jetkvm_ui_renderer render_ui_screens.c)
 target_link_libraries(jetkvm_ui_renderer PRIVATE jetkvm_ui)
+
+if(JETKVM_NETBIRD)
+    return()
+endif()
 
 add_executable(jetkvm_home_address_fit_test test_home_address_fit.c)
 target_link_libraries(jetkvm_home_address_fit_test PRIVATE jetkvm_ui)

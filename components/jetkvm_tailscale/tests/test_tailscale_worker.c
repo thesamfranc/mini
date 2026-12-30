@@ -191,6 +191,18 @@ static void start(const jetkvm_tailscale_config_t *config)
 
 int main(void)
 {
+#ifdef JETKVM_NETBIRD
+    if (getenv("TEST_BROWSER_LOGIN")) {
+        assert(jetkvm_tailscale_init() == ESP_OK);
+        assert(s_config.enabled && !s_config.auth_key[0]);
+        assert(!strcmp(s_config.control_url, JETKVM_TAILSCALE_DEFAULT_CONTROL_URL));
+        on_auth("https://login.tailscale.com/a/example", NULL, NULL);
+        assert(s_needs_login && s_status.auth_url[0]);
+        on_auth(NULL, NULL, NULL);
+        assert(!s_needs_login && s_registration_completed);
+        return 0;
+    }
+#endif
     nvs.config = enrolled;
     nvs.has_config = nvs.has_digest = true;
     assert(login_digest(&enrolled, nvs.digest));

@@ -126,6 +126,73 @@ static int render_screen(const char *output_dir, int id, const char *name)
     return render_active(output_dir, id, name);
 }
 
+#ifdef JETKVM_NETBIRD
+#include "jetkvm_vpn.h"
+#include "jetkvm_screen_controls.h"
+static jetkvm_vpn_mode_t mode;
+jetkvm_vpn_mode_t jetkvm_vpn_mode(void) { return mode; }
+static const char *request;
+static void capture(const char *method, const char *params) { request = method; }
+
+static int render_vpn(const char *dir)
+{
+    ui_set_rpc_handler(capture);
+    lv_label_set_text(objects.cloud_status_label, "Offline");
+    lv_obj_add_state(objects.usb_status_label, LV_STATE_CHECKED);
+    lv_obj_add_state(objects.hdmi_status_label, LV_STATE_CHECKED);
+    lv_obj_t *wifi = host_ui_wifi_row("JetKVM-Lab-5G", SCREEN_FRESH_ENERGY);
+    for (unsigned local = 0; local < 2; ++local) {
+        jetkvm_screen_local_access_apply(!local);
+        jetkvm_screen_buttons_set_local_access(local);
+        loadScreen(SCREEN_ID_MENU_SCREEN);
+        loadScreen(SCREEN_ID_MENU_ADVANCED_SCREEN);
+        for (unsigned i = 0; i < 2; i++) {
+            lv_obj_t *b = jetkvm_screen_vpn_entry(i);
+            if (!lv_obj_has_state(b, LV_STATE_FOCUSED)) return 1;
+            char name[40];
+            snprintf(name, sizeof(name), "controls-%u-%u", local, i);
+            jetkvm_screen_vpn_refresh(local ? JETKVM_NB_CONNECTING : JETKVM_NB_CONNECTED);
+            if (render_active(dir, SCREEN_ID_MENU_ADVANCED_SCREEN, name)) return 1;
+            lv_area_t grid, last;
+            lv_obj_get_content_coords(lv_obj_get_parent(b), &grid);
+            lv_obj_get_coords(objects.menu_btn_advanced_reset_config, &last);
+            if (last.y2 > grid.y2 || last.x2 > grid.x2) return 1;
+            request = NULL;
+            host_ui_hold(BUTTON_DOWN, 850);
+            if (!request || strcmp(request, i ? "toggleTailscale" : "toggleNetBird")) return 1;
+            request = NULL;
+            host_ui_tap(BUTTON_DOWN);
+            if (request) return 1;
+        }
+    }
+    loadScreen(SCREEN_ID_HOME_SCREEN);
+    for (uint8_t status = JETKVM_NB_OFFLINE; status <= JETKVM_VPN_LOGIN; status++) {
+        jetkvm_screen_netbird_apply(status);
+        lv_obj_t *row = lv_obj_get_child(objects.home_status_container, -1);
+        lv_obj_t *value = lv_obj_get_child(row, 1);
+        for (unsigned angle = 0; angle < 360; angle += 90) {
+            char name[48];
+            snprintf(name, sizeof(name), "vpn-%s-%u", lv_label_get_text(value), angle);
+            jetkvm_screen_buttons_set_rotation(angle);
+            if (render_active(dir, SCREEN_ID_HOME_SCREEN, name)) return 1;
+            lv_area_t bounds, label, icon, info, network;
+            lv_obj_get_content_coords(objects.home_screen, &bounds);
+            lv_obj_get_coords(value, &label);
+            lv_obj_get_coords(lv_obj_get_child(row, 0), &icon);
+            lv_obj_get_content_coords(objects.home_info_container, &info);
+            lv_obj_get_coords(wifi, &network);
+            if (label.x1 <= icon.x2 || label.x2 > bounds.x2 || label.y2 > bounds.y2 ||
+                icon.y2 > bounds.y2 || network.y2 > info.y2) {
+                fprintf(stderr, "%s clipped: icon %d label %d,%d bounds %d\n",
+                        name, icon.x2, label.x1, label.x2, bounds.x2);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     static const char *screen_names[] = {
@@ -148,7 +215,14 @@ int main(int argc, char **argv)
         return 1;
     }
     set_representative_text();
+#ifdef JETKVM_NETBIRD
+    mode = getenv("TEST_TAILSCALE") ? VPN_TAILSCALE : VPN_NETBIRD;
+    if (getenv("TEST_OFF")) mode = mode == VPN_NETBIRD ? VPN_OFF_NETBIRD : VPN_OFF_TAILSCALE;
+#endif
     host_ui_start_buttons();
+#ifdef JETKVM_NETBIRD
+    return render_vpn(argv[1]);
+#endif
 
     for (int id = SCREEN_ID_BOOT_SCREEN; id <= SCREEN_ID_SWITCH_DHCP_CLIENT_SCREEN;
          ++id) {

@@ -461,6 +461,10 @@ esp_err_t jetkvm_tailscale_init(void)
     if (s_logout_pending && erase_identity() == ESP_OK) s_logout_pending = false;
     /* Key generation commits NVS from this task. Flash writes require an
      * internal stack while caches are disabled on ESP32-P4. */
+#ifdef JETKVM_NETBIRD
+    /* Only the physical Tailscale selection reaches this initializer. */
+    if (loaded == ESP_ERR_NVS_NOT_FOUND && !s_logout_pending) s_config.enabled = true;
+#endif
     if (s_config.enabled && !start_worker()) {
         copy_text(s_status.backend_state, sizeof(s_status.backend_state), "Error");
         copy_text(s_status.health, sizeof(s_status.health), "Not enough memory to start Tailscale.");

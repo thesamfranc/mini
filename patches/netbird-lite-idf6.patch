@@ -739,7 +739,7 @@
 
 --- a/components/netbird_lite/CMakeLists.txt
 +++ b/components/netbird_lite/CMakeLists.txt
-@@ -77,3 +77,9 @@
+@@ -77,3 +77,15 @@
      "vendor/wireguard-lwip/crypto/refc/chacha20poly1305.c"
      "vendor/wireguard-lwip/crypto/refc/poly1305-donna.c"
      PROPERTIES COMPILE_OPTIONS "-Wno-unused-function;-Wno-unused-variable;-Wno-format;-Wno-sign-compare;-Wno-stringop-overread;-Wno-error=array-parameter;-Wno-error=array-bounds")
@@ -749,6 +749,12 @@
 +# Fixed-size protocol byte arrays intentionally omit the terminating NUL.
 +set_property(SOURCE vendor/wireguard-lwip/wireguard.c vendor/tweetnacl/tweetnacl.c
 +             APPEND PROPERTY COMPILE_OPTIONS -Wno-unterminated-string-initialization)
++if(NOT CMAKE_BUILD_EARLY_EXPANSION)
++    add_custom_command(TARGET ${COMPONENT_LIB} POST_BUILD
++        COMMAND "${PYTHON}" "${CMAKE_SOURCE_DIR}/cmake/netbird_symbols.py"
++                "${CMAKE_NM}" "${CMAKE_OBJCOPY}" "$<TARGET_FILE:${COMPONENT_LIB}>"
++        VERBATIM)
++endif()
 --- a/components/netbird_lite/include/netbird_lite.h
 +++ b/components/netbird_lite/include/netbird_lite.h
 @@ -1,4 +1,5 @@

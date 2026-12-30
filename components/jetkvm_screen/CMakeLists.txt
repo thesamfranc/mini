@@ -1,3 +1,6 @@
+if("$ENV{JETKVM_NETBIRD}" STREQUAL "ON")
+    set(_vpn_dep jetkvm_netbird jetkvm_ota)
+endif()
 idf_component_register(
     SRCS
         "jetkvm_screen.c"
@@ -46,7 +49,7 @@ idf_component_register(
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "." "ui"
     REQUIRES jetkvm_board_config lvgl
-    PRIV_REQUIRES esp_driver_gpio esp_driver_ledc esp_driver_ppa esp_driver_spi esp_lcd esp_timer
+    PRIV_REQUIRES ${_vpn_dep} esp_driver_gpio esp_driver_ledc esp_driver_ppa esp_driver_spi esp_lcd esp_timer
                   jetkvm_memory_policy control_protocol nvs_flash
                   jetkvm_factory_reset jetkvm_usb_debugging esp_system
                   jetkvm_time_sync jetkvm_timezone)
