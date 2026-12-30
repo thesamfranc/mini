@@ -1,3 +1,6 @@
+if("$ENV{JETKVM_NETBIRD}" STREQUAL "ON")
+    set(_vpn_dep jetkvm_netbird)
+endif()
 set(JETKVM_HTTP_SERVER_TASK_PRIORITY "5" CACHE STRING
     "FreeRTOS priority for the ESP HTTP server task")
 if(NOT JETKVM_HTTP_SERVER_TASK_PRIORITY MATCHES "^[0-9]+$" OR
@@ -24,7 +27,7 @@ idf_component_register(
              jetkvm_audio jetkvm_camera jetkvm_screen jetkvm_settings jetkvm_network_settings jetkvm_c5_wifi jetkvm_usb_service jetkvm_video_quality
              jetkvm_ota jetkvm_virtual_media jetkvm_virtual_media_http jetkvm_wol web_app jetkvm_api jetkvm_video
     LDFRAGMENTS "linker.lf"
-    PRIV_REQUIRES esp_mm jetkvm_board_config jetkvm_flash_read_mode jetkvm_memory_owners
+    PRIV_REQUIRES ${_vpn_dep} esp_mm jetkvm_board_config jetkvm_flash_read_mode jetkvm_memory_owners
 )
 
 set(ACCEPTANCE_PAGE "${CMAKE_CURRENT_LIST_DIR}/acceptance_page.html")

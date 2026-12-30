@@ -1,4 +1,4 @@
-# Mini W NetBird peer
+# Mini W VPN selection
 
 Build a Wi-Fi image with `docker buildx build --build-arg BOARD=wifi --build-arg VERSION=0.0.1 --build-arg NETBIRD=ON --output type=local,dest=build-netbird .`
 or follow the [normal UI build](../README.md) and run
@@ -10,14 +10,56 @@ for time checks on synthetic trust anchors. Docker isolates the SDK changes.
 Read [signed updates](netbird-ota.md)
 before choosing the first image. No device has been qualified by a host build.
 
-This profile replaces the stock tunnel clients and skips JetKVM Cloud
-registration and startup. The existing UI still contains their controls.
+This profile provides NetBird and the native Tailscale client. It omits
+standalone WireGuard and skips JetKVM Cloud registration and startup.
 The normal build remains the default. The profile uses the board's SNTP
 service, a single ESP-IDF lwIP stack and the P4's default continuous hardware
 entropy source. Do not disable SAR ADC entropy. The C5 provides the uplink.
 The overlay address belongs to the P4.
 
-## Network requirements
+## Control Center
+
+Open Control Center with the top button. The two VPN tiles show the NetBird
+logo on the left and the Tailscale logo on the right. Tap Down to move
+between them. The caption names the highlighted provider. Home shows the
+last provider's logo and full name alongside its status.
+Hold Down for 700 ms to select the highlighted network or
+hold the selected one again to turn VPN off. Each change restarts the Mini,
+briefly interrupting video and USB. Wait for OTA verification to finish
+before switching. If a change is refused, check Home and retry after the
+update or download finishes.
+
+Only one client starts per boot. An upgrade without a selector keeps NetBird
+and its existing enrollment. One NVS value stores the boot selection and
+the last provider when off. Switching does not log out either account.
+An invalid selection starts neither client. A failed connection never starts
+the other client.
+The hotspot screen keeps its setup information.
+
+### Private Tailscale access
+
+Set a strong local password on a trusted LAN. Limit tailnet grants to the
+intended controller and required KVM ports. Select Tailscale on the Mini.
+At **Needs login**, visit its LAN address, open Settings → Tailscale and
+approve the browser login in the intended tailnet. Confirm the new machine
+in the admin console. Use its tailnet IPv4 address to visit the web UI.
+Verify a real video and input session, including relay-only connectivity
+where direct UDP is unavailable. A connected control plane alone cannot
+establish media reachability.
+
+The device keeps its own node identity. No credentials ship in the image.
+Reauthorize on key expiry or after logout. If disabled in the Tailscale
+settings, enable it there again. Use the display for normal switching.
+The Tailscale web UI uses device authentication. The bearer API stays
+exclusive to NetBird and NetBird peers cannot open the web UI. The
+100.64.0.0/10 guard stays in force even with both clients off.
+
+To reproduce the display checks, configure the [host renderer](../components/jetkvm_screen/tests/host_renderer)
+with `-DJETKVM_NETBIRD=ON`, build the `jetkvm_ui_renderer` target and pass
+an output directory. Set `TEST_TAILSCALE=1` for Tailscale and `TEST_OFF=1`
+for either provider while off. See the [rendered states](mini-w-vpn.png).
+
+## NetBird network requirements
 
 Use an authorized device and network. Confirm custom firmware and KVM use
 are permitted. Use an isolated peer group. Remove broad default grants and
@@ -70,7 +112,7 @@ a peer via Signal. One initial packet per peer can wait up to 12 seconds
 for relay setup. Applications must handle loss and retry. GO_IDLE retires
 the affected session. Management can also select eager connections.
 
-## Enrollment and operation
+## NetBird enrollment and operation
 
 1. Set a strong local password and finish Wi-Fi setup on a trusted network.
    Enable [API access](api.md) and issue a short-lived least-privilege token.
@@ -121,7 +163,7 @@ restart requires a reboot. If a port disconnects before acknowledging a
 command, inspect status before any retry. Status is diagnostic only.
 Test a second permitted peer, an ungranted peer, one-way initiation, live
 revocation, reconnect and map capacity in an isolated group. Keep installation
-media on microSD. The HTTP dispatch hook limits overlay requests to the existing API handler.
+media on microSD. The HTTP dispatch hook limits NetBird requests to the existing API handler.
 No new web provisioning route is added.
 
 ## Verification
@@ -137,7 +179,7 @@ dropped packets, watchdogs and the OTA slot size. Check the following cases.
   reject an expired key, then enroll once. Confirm no secrets in logs.
 - Verify MCP initialization, read-only RPC and screenshot on the controller.
   Reject API access via LAN IPv4 and IPv6 without sending a real token.
-  Reject overlay UI, WebSocket, ungranted ports, an unauthorized peer, removed ACL, expired
+  Reject NetBird UI, WebSocket, ungranted ports, an unauthorized peer, removed ACL, expired
   or revoked tokens and disallowed roles. Verify local human control overrides.
 - Switch hotspots, interrupt relay and management independently, rotate the
   network map and reboot without a setup key. Check that the peer identity

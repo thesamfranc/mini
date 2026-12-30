@@ -7,4 +7,6 @@ typedef enum {
     JETKVM_NB_CONNECTED,
     JETKVM_NB_ERROR,
     JETKVM_NB_DEGRADED,
+    JETKVM_VPN_DISCONNECTED,
+    JETKVM_VPN_LOGIN,
 } jetkvm_netbird_status_t;

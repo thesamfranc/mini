@@ -64,6 +64,9 @@ enum { api_handler = 1 };
 #define httpd_req_to_sockfd(req) (*(req))
 #define jetkvm_access_socket_through_vpn(fd) ((fd) == 1)
 
+#include "../../components/jetkvm_netbird/include/jetkvm_vpn.h"
+static jetkvm_vpn_mode_t mode;
+jetkvm_vpn_mode_t jetkvm_vpn_mode(void) { return mode; }
 #include "profile.inc"
 
 static void receive_signal(int type, bool trusted)
@@ -142,6 +145,10 @@ int main(void)
     test_sync_response();
     test_lazy_peer();
     for (httpd_req_t tunnel = 0; tunnel <= 1; tunnel++) {
+        mode = VPN_TAILSCALE;
+        assert(jetkvm_netbird_route(&tunnel, &(httpd_uri_t){0}));
+        assert(!jetkvm_netbird_route(&tunnel, &(httpd_uri_t){api_handler}));
+        mode = VPN_NETBIRD;
         assert(jetkvm_netbird_route(&tunnel, &(httpd_uri_t){api_handler}) == tunnel);
         assert(jetkvm_netbird_route(&tunnel, &(httpd_uri_t){0}) == !tunnel);
     }

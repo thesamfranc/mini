@@ -54,10 +54,12 @@
 #include "jetkvm_mqtt.h"
 #ifdef JETKVM_NETBIRD
 #include "jetkvm_netbird.h"
+#include "jetkvm_vpn.h"
+#include "jetkvm_netbird_status.h"
 #else
-#include "jetkvm_tailscale.h"
 #include "jetkvm_wireguard.h"
 #endif
+#include "jetkvm_tailscale.h"
 #include "jetkvm_oidc.h"
 #include "jetkvm_ota.h"
 #include "jetkvm_settings.h"
@@ -80,9 +82,8 @@
 static const char *TAG = "hdmi_csi";
 #ifndef JETKVM_NETBIRD
 static jetkvm_oidc_validator_t *s_cloud_oidc_validator;
-static jetkvm_tailscale_context_t s_tailscale_context;
-
 #endif
+static jetkvm_tailscale_context_t s_tailscale_context;
 /* The names a browser may use for the device besides its addresses: the
  * hostname it gives the LAN, the name its mDNS responder took when another
  * host on the link has that hostname and, on a tailnet, its Tailscale names. */
@@ -97,7 +98,6 @@ static size_t access_host_names(char (*names)[JETKVM_ACCESS_HOST_NAME_CAPACITY],
         (!count || strcasecmp(names[count], names[0]) != 0)) {
         ++count;
     }
-#ifndef JETKVM_NETBIRD
     jetkvm_tailscale_status_t *tailnet = s_tailscale_context.get_status ?
         malloc(sizeof(*tailnet)) : NULL;
     if (tailnet && s_tailscale_context.get_status(tailnet, s_tailscale_context.ctx) &&
@@ -114,11 +114,9 @@ static size_t access_host_names(char (*names)[JETKVM_ACCESS_HOST_NAME_CAPACITY],
         }
     }
     free(tailnet);
-#endif
     return count;
 }
 
-#ifndef JETKVM_NETBIRD
 static bool tailscale_address(uint8_t ipv4[4])
 {
     jetkvm_tailscale_status_t *tailnet = s_tailscale_context.get_status ?
@@ -128,6 +126,39 @@ static bool tailscale_address(uint8_t ipv4[4])
     free(tailnet);
     return known;
 }
+#ifdef JETKVM_NETBIRD
+uint8_t jetkvm_vpn_status(bool online)
+{
+    switch (jetkvm_vpn_mode()) {
+    case VPN_LOADING:
+        return JETKVM_NB_HIDDEN;
+    case VPN_NETBIRD: {
+        uint8_t state = jetkvm_netbird_status(online);
+        return state == JETKVM_NB_HIDDEN ? JETKVM_VPN_LOGIN : state;
+    }
+    case VPN_OFF_NETBIRD:
+    case VPN_OFF_TAILSCALE:
+        return JETKVM_VPN_DISCONNECTED;
+    case VPN_TAILSCALE:
+        if (!online) return JETKVM_NB_OFFLINE;
+        break;
+    default:
+        return JETKVM_NB_ERROR;
+    }
+    jetkvm_tailscale_status_t *ts = malloc(sizeof(*ts));
+    uint8_t result = JETKVM_NB_ERROR;
+    if (ts && s_tailscale_context.get_status &&
+        s_tailscale_context.get_status(ts, s_tailscale_context.ctx)) {
+        if (!ts->enabled) result = JETKVM_VPN_DISCONNECTED;
+        else if (!strcmp(ts->backend_state, "NeedsLogin")) result = JETKVM_VPN_LOGIN;
+        else if (ts->running && ts->ipv4[0])
+            result = ts->health[0] ? JETKVM_NB_DEGRADED : JETKVM_NB_CONNECTED;
+        else if (strcmp(ts->backend_state, "Error")) result = JETKVM_NB_CONNECTING;
+    }
+    free(ts);
+    return result;
+}
+#else
 static bool vpn_address(uint8_t ipv4[4])
 {
     return jetkvm_wireguard_address(ipv4) || tailscale_address(ipv4);
@@ -1250,6 +1281,9 @@ void app_main(void)
         jetkvm_usb_debugging_start();
     }
 
+#ifdef JETKVM_NETBIRD
+    jetkvm_vpn_load();
+#endif
     p4_device_set_wake_on_lan_available(false);
     ret = jetkvm_wol_init();
     if (ret != ESP_OK) {
@@ -1488,13 +1522,23 @@ void app_main(void)
                  esp_err_to_name(ret));
     }
     webrtc_transport_set_cloud_link_source(cloud_link);
-#ifndef JETKVM_NETBIRD
-    ret = jetkvm_tailscale_init();
-    if (ret == ESP_OK) {
-        jetkvm_tailscale_fill_control_context(&s_tailscale_context);
-        jetkvm_control_set_default_tailscale_context(&s_tailscale_context);
-    } else {
-        ESP_LOGW(TAG, "Tailscale unavailable: %s", esp_err_to_name(ret));
+#ifdef JETKVM_NETBIRD
+    if (jetkvm_vpn_mode() == VPN_TAILSCALE)
+#endif
+    {
+        ret = jetkvm_tailscale_init();
+        if (ret == ESP_OK) {
+            jetkvm_tailscale_fill_control_context(&s_tailscale_context);
+            jetkvm_control_set_default_tailscale_context(&s_tailscale_context);
+        } else {
+            ESP_LOGW(TAG, "Tailscale unavailable: %s", esp_err_to_name(ret));
+        }
+#ifdef JETKVM_NETBIRD
+        jetkvm_access_set_vpn_address(tailscale_address);
+    } else if (jetkvm_vpn_mode() == VPN_NETBIRD) {
+        jetkvm_access_set_vpn_address(jetkvm_netbird_address);
+    }
+#else
     }
     ret = jetkvm_wireguard_init();
     if (ret == ESP_OK) {
@@ -1506,8 +1550,6 @@ void app_main(void)
         ESP_LOGW(TAG, "WireGuard unavailable: %s", esp_err_to_name(ret));
     }
     jetkvm_access_set_vpn_address(vpn_address);
-#else
-    jetkvm_access_set_vpn_address(jetkvm_netbird_address);
 #endif
     jetkvm_control_set_default_local_access_context(&(jetkvm_local_access_context_t){
         .get = local_access_get, .set = local_access_set,
@@ -1555,7 +1597,7 @@ void app_main(void)
         }
     }
 #else
-    jetkvm_netbird_start();
+    if (jetkvm_vpn_mode() == VPN_NETBIRD) jetkvm_netbird_start();
 #endif
     if (jetkvm_mqtt_is_initialized()) {
         ret = jetkvm_mqtt_start();

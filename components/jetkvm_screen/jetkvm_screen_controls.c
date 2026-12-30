@@ -19,7 +19,39 @@ typedef struct {
     const char *hint;
 } control_t;
 
-static control_t controls[4 + JETKVM_BOARD_WIFI];
+#ifdef JETKVM_NETBIRD
+#include "assets/vpn_marks.h"
+#include "jetkvm_vpn.h"
+#include "include/jetkvm_netbird_status.h"
+#include "ui/ui.h"
+
+static lv_obj_t *vpn_buttons[2];
+
+lv_obj_t *jetkvm_screen_vpn_entry(bool tailscale)
+{
+    return vpn_buttons[tailscale];
+}
+
+static void vpn_clicked(lv_event_t *event)
+{
+    ui_call_rpc_handler(lv_event_get_target(event) == vpn_buttons[1] ?
+                        "toggleTailscale" : "toggleNetBird", NULL);
+}
+
+void jetkvm_screen_vpn_refresh(uint8_t status)
+{
+    if (!vpn_buttons[0]) return;
+    for (unsigned i = 0; i < 2; i++) {
+        bool selected = jetkvm_vpn_mode() == (i ? VPN_TAILSCALE : VPN_NETBIRD);
+        unsigned color = !selected ? SCREEN_TOGGLE_OFF :
+                         status == JETKVM_NB_CONNECTED ? SCREEN_FRESH_ENERGY :
+                         status == JETKVM_NB_ERROR ? SCREEN_ERROR : SCREEN_WARNING;
+        lv_obj_set_style_text_color(lv_obj_get_child(vpn_buttons[i], 0), lv_color_hex(color), 0);
+    }
+}
+#endif
+
+static control_t controls[6 + JETKVM_BOARD_WIFI];
 static unsigned count;
 static lv_obj_t *caption, *hint, *grid;
 
@@ -58,6 +90,20 @@ void jetkvm_screen_controls_init(void)
     lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_SPACE_EVENLY);
     lv_obj_remove_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
+#ifdef JETKVM_NETBIRD
+    for (unsigned i = 0; i < 2; i++) {
+        const char *name = i ? "Tailscale" : "NetBird";
+        lv_obj_t *b = vpn_buttons[i] = lv_button_create(grid);
+        lv_label_create(b);
+        tile(b, "VPN", name, "Hold to toggle + reboot", SCREEN_TOGGLE_OFF);
+        lv_obj_align(lv_obj_get_child(b, 0), LV_ALIGN_CENTER, 12, 0);
+        lv_obj_t *mark = lv_image_create(b);
+        lv_image_set_src(mark, i ? &tailscale_mark : &netbird_mark);
+        lv_obj_align(mark, LV_ALIGN_CENTER, -20, 0);
+        lv_obj_add_event_cb(b, vpn_clicked, LV_EVENT_CLICKED, NULL);
+    }
+    jetkvm_screen_vpn_refresh(0);
+#endif
     tile(jetkvm_screen_local_access_entry(), LV_SYMBOL_EYE_OPEN, "Local Access", "Hold 5s to restore", SCREEN_WARNING);
 #if JETKVM_BOARD_WIFI
     tile(jetkvm_screen_access_point_entry(), LV_SYMBOL_WIFI, "Hotspot Mode", "Hold to toggle", SCREEN_TOGGLE_OFF);
@@ -84,7 +130,11 @@ void jetkvm_screen_controls_focus(lv_obj_t *selected, bool local_access)
 {
     for (unsigned i = 0; i < count; ++i) {
         control_t *c = &controls[i];
+#ifdef JETKVM_NETBIRD
+        lv_obj_set_height(c->button, LV_PCT(local_access ? 22 : 29));
+#else
         lv_obj_set_height(c->button, LV_PCT(JETKVM_BOARD_WIFI && local_access ? 29 : 45));
+#endif
         if (selected == c->button) {
             lv_label_set_text_static(caption, c->name);
             lv_label_set_text_static(hint, lv_obj_has_state(selected, LV_STATE_USER_2)

@@ -10,7 +10,7 @@ set(_jetkvm_main_priv_requires
         heap nvs_flash)
 
 if("$ENV{JETKVM_NETBIRD}" STREQUAL "ON")
-    list(REMOVE_ITEM _jetkvm_main_priv_requires jetkvm_tailscale jetkvm_wireguard)
+    list(REMOVE_ITEM _jetkvm_main_priv_requires jetkvm_wireguard)
     list(APPEND _jetkvm_main_priv_requires jetkvm_netbird)
 endif()
 

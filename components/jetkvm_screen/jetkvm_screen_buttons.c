@@ -100,7 +100,7 @@ static uint16_t s_degrees;
 /* The hold bar serves SW2 (else SW3) and shows this many pixels. */
 static bool track_bottom;
 static int fill_width;
-static lv_obj_t *items[6];
+static lv_obj_t *items[8];
 /* A confirmation button accepted with the menu hold (CLICKED) instead of
  * its own countdown. */
 static lv_obj_t *hold_accept;
@@ -333,6 +333,10 @@ static void changed(lv_event_t *event)
 #endif
         items[item_count++] = objects.menu_btn_about;
     } else if (screen == objects.menu_advanced_screen) {
+#ifdef JETKVM_NETBIRD
+        items[item_count++] = jetkvm_screen_vpn_entry(false);
+        items[item_count++] = jetkvm_screen_vpn_entry(true);
+#endif
         if (s_local_access) {
             items[item_count++] = jetkvm_screen_local_access_entry();
         }
@@ -420,7 +424,12 @@ static void buttons_fit(void)
     lv_obj_move_foreground(objects.menu_btn_about);
     jetkvm_screen_controls_init();
     lv_obj_t *main_items[] = {objects.menu_btn_status, objects.menu_btn_network, objects.menu_btn_about};
-    lv_obj_t *advanced_items[] = {jetkvm_screen_local_access_entry(),
+    lv_obj_t *advanced_items[] = {
+#ifdef JETKVM_NETBIRD
+                                  jetkvm_screen_vpn_entry(false),
+                                  jetkvm_screen_vpn_entry(true),
+#endif
+                                  jetkvm_screen_local_access_entry(),
 #if JETKVM_BOARD_WIFI
                                   jetkvm_screen_access_point_entry(),
 #endif
