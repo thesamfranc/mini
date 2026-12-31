@@ -19,7 +19,12 @@ typedef struct {
     uint32_t schema_version;
     char keyboard_layout[JETKVM_KEYBOARD_LAYOUT_CAPACITY];
     uint32_t video_quality_permille;
-    char video_codec_preference[JETKVM_VIDEO_CODEC_PREFERENCE_CAPACITY];
+    /* v8 readers reject the whole record for an unknown EDID. Keep their
+     * fallback ID and use the three zero bytes after "auto"/"h264" and NUL.
+     * Older writers clear this extension on save. One blob, one CRC. */
+    char video_codec_preference[5];
+    uint8_t edid_tag[2];
+    uint8_t edid_extension;
     uint32_t video_edid_preset;
     uint32_t host_display_idle_enabled;
     int32_t video_sleep_after_seconds;
@@ -98,6 +103,11 @@ typedef struct {
     uint32_t crc32;
 } settings_nvs_record_v1_t;
 
+_Static_assert(JETKVM_VIDEO_CODEC_PREFERENCE_CAPACITY == 8U &&
+                   offsetof(settings_nvs_record_t, video_edid_preset) == 36U &&
+                   sizeof(settings_nvs_record_t) == 60U,
+               "keep v8 settings readable by firmware with two presets");
+
 _Static_assert(offsetof(settings_nvs_record_t, crc32) + sizeof(uint32_t) ==
                    sizeof(settings_nvs_record_t),
                "settings record CRC must be the final field");
@@ -161,13 +171,23 @@ static esp_err_t record_to_settings(const settings_nvs_record_t *record,
         return ESP_ERR_INVALID_STATE;
     }
     settings->video_quality_permille = record->video_quality_permille;
+    if (record->video_codec_preference[4] != '\0' ||
+        record->video_edid_preset > JETKVM_VIDEO_EDID_PRESET_DELL_D2721H) {
+        return ESP_ERR_INVALID_STATE;
+    }
     err = jetkvm_settings_assign_video_codec_preference(
         settings, record->video_codec_preference);
     if (err != ESP_OK) {
         return ESP_ERR_INVALID_STATE;
     }
-    err = jetkvm_settings_assign_video_edid_preset(
-        settings, (jetkvm_video_edid_preset_t)record->video_edid_preset);
+    jetkvm_video_edid_preset_t preset = record->video_edid_preset;
+    if (preset == JETKVM_VIDEO_EDID_PRESET_DEFAULT &&
+        record->edid_tag[0] == 'E' && record->edid_tag[1] == 'D' &&
+        (record->edid_extension == JETKVM_VIDEO_EDID_PRESET_BIOS_720P ||
+         record->edid_extension == JETKVM_VIDEO_EDID_PRESET_BIOS_SVGA)) {
+        preset = record->edid_extension;
+    }
+    err = jetkvm_settings_assign_video_edid_preset(settings, preset);
     if (err != ESP_OK) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -277,6 +297,9 @@ static esp_err_t record_v5_to_settings(const settings_nvs_record_v5_t *record,
     if (record->crc32 != expected) {
         return ESP_ERR_INVALID_CRC;
     }
+    if (record->video_edid_preset > JETKVM_VIDEO_EDID_PRESET_DELL_D2721H) {
+        return ESP_ERR_INVALID_STATE;
+    }
     esp_err_t err = assign_record_layout(
         settings, record->keyboard_layout, migration_required);
     if (err != ESP_OK ||
@@ -318,6 +341,9 @@ static esp_err_t record_v4_to_settings(const settings_nvs_record_v4_t *record,
         record, offsetof(settings_nvs_record_v4_t, crc32));
     if (record->crc32 != expected) {
         return ESP_ERR_INVALID_CRC;
+    }
+    if (record->video_edid_preset > JETKVM_VIDEO_EDID_PRESET_DELL_D2721H) {
+        return ESP_ERR_INVALID_STATE;
     }
     esp_err_t err = assign_record_layout(
         settings, record->keyboard_layout, migration_required);
@@ -528,7 +554,15 @@ esp_err_t jetkvm_settings_save(const jetkvm_settings_t *settings)
     record.video_quality_permille = settings->video_quality_permille;
     memcpy(record.video_codec_preference, settings->video_codec_preference,
            sizeof(record.video_codec_preference));
-    record.video_edid_preset = settings->video_edid_preset;
+    if (settings->video_edid_preset == JETKVM_VIDEO_EDID_PRESET_BIOS_720P ||
+        settings->video_edid_preset == JETKVM_VIDEO_EDID_PRESET_BIOS_SVGA) {
+        record.video_edid_preset = JETKVM_VIDEO_EDID_PRESET_DEFAULT;
+        record.edid_tag[0] = 'E';
+        record.edid_tag[1] = 'D';
+        record.edid_extension = (uint8_t)settings->video_edid_preset;
+    } else {
+        record.video_edid_preset = settings->video_edid_preset;
+    }
     record.host_display_idle_enabled =
         settings->host_display_idle_enabled;
     record.video_sleep_after_seconds =

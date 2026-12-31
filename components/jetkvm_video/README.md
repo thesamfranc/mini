@@ -6,7 +6,15 @@ This component captures HDMI through the TC358743 bridge and encodes it with the
 HDMI -> TC358743 (YUV422) -> MIPI CSI-2 -> P4 CSI_CM (O_UYY_E_VYY) -> H.264 -> WebRTC
 ```
 
-The CPU never touches pixels. On P4 revision 3, the CSI 8-bit swap and a reversed input-packing declaration together keep chroma and pixel order correct, and the CSI color-management block (CSI_CM) emits the encoder's native YUV420. The EDID offers 1920x1080p30 (preferred), 1280x720p30, and 1280x720p60; it offers no 1080p60, and there is no scaling. A mode above the pixel rate of 1080p30, such as 1080p60, is refused and reported as `out_of_range`. With the setting Force 1080p60 capture (`setForce1080p60Capture`, off by default), such a mode is captured in full and every second frame is encoded. For 1080p60 the TC358743 then runs its CSI lanes at 1.25 Gbit/s, above the 1 Gbit/s of its specification. A change of the setting rebuilds the capture pipeline; the Mini does not restart. The encoder sends two keyframes per second on Ethernet and one on Wi-Fi.
+The CPU never touches pixels. On P4 revision 3, the CSI 8-bit swap and a reversed input-packing declaration together keep chroma and pixel order correct, and the CSI color-management block (CSI_CM) emits the encoder's native YUV420. The default and Dell EDIDs prefer 1920x1080p30 and offer 1280x720 at 30 and 60 Hz. No profile advertises 1080p60. There is no scaling. A mode above the pixel rate of 1080p30, such as 1080p60, is refused and reported as `out_of_range`. With the setting Force 1080p60 capture (`setForce1080p60Capture`, off by default), such a mode is captured in full and every second frame is encoded. For 1080p60 the TC358743 then runs its CSI lanes at 1.25 Gbit/s, above the 1 Gbit/s of its specification. A change of the setting rebuilds the capture pipeline; the Mini does not restart. The encoder sends two keyframes per second on Ethernet and one on Wi-Fi.
+
+## BIOS display profiles
+
+In Video settings, select a profile before starting the host. The two optional [BIOS profiles](../../tools/edid/generate_presets.py) prefer 1280×720 at 60 Hz (ID 2) or 800×600 at 60.32 Hz (ID 3). Both offer VGA and SVGA and omit 30 Hz modes. The host chooses the output and may keep its internal display during startup.
+
+Signal loss leaves the selected profile in place. **Try other display profiles** starts a sweep on request. Stay connected until it finishes. If no candidate works, the browser attempts to restore the previous profile. After a disconnect, check Video settings and reselect it if needed.
+
+For a predictable downgrade, select JetKVM Default (ID 0) or Dell (ID 1) first. Firmware 0.1.14 reads either BIOS selection as Default and retains the other settings. Saving the v8 settings record on 0.1.14 clears the BIOS selection. Otherwise it returns on re-upgrade.
 
 ## Constraints
 

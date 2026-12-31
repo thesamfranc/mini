@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the Mini's EDID presets. Each lists every mode the Mini captures.
+"""Generate the Mini's EDID presets. The first two list the full set of capture modes.
 
 "JetKVM Default" carries the manufacturer ID "CID" and monitor name
 "JetKVM v1": OS Services finds the KVM's display by the name prefix "JetKVM".
@@ -19,7 +19,9 @@ clocks would be below the 25 MHz that HDMI can carry, and a source that is
 not offered them scales its 640x480 or 800x600 picture (firmware set-up,
 boot loader) to the preferred timing instead. No standard timings or
 inferred GTF modes add other rates.
-Audio uses USB, so neither preset advertises HDMI audio or speakers.
+BIOS presets offer discrete 60 Hz timings only, with 720p or 800x600
+preferred. Both retain established VGA and SVGA, the former also CTA VIC 4.
+Audio uses USB, so no preset advertises HDMI audio or speakers.
 
 Colour characteristics: the sRGB primaries and white point, R (0.640, 0.330),
 G (0.300, 0.600), B (0.150, 0.060) and W (0.313, 0.329). A colour-managed
@@ -41,6 +43,7 @@ OUTPUT = ROOT / 'components/jetkvm_hdmi_bridge/edid_presets_data.h'
 # clock in 10 kHz; active, sync start/end, total; separate-sync polarity.
 MODES = {
     '1080p30': (7425, 1920, 2008, 2052, 2200, 1080, 1084, 1089, 1125, 0x1e),
+    '800x600p60': (4000, 800, 840, 968, 1056, 600, 601, 605, 628, 0x1e),
     '720p60': (7425, 1280, 1390, 1430, 1650, 720, 725, 730, 750, 0x1e),
     '1024x768p30': (3000, 1024, 1056, 1152, 1280, 768, 771, 775, 784, 0x1c),
     '1280x800p30': (3900, 1280, 1312, 1440, 1600, 800, 803, 809, 817, 0x1c),
@@ -69,22 +72,34 @@ IDENTITIES = {
     'default': ('0d240100010000001c24', '341d', 'JetKVM v1\n', 'P4TC358743\n', (509, 286)),
     'dell_d2721h': ('10ac132045393639201e', '3c22',
                     'DELL D2721H\n', '3S5GQ23\n', (597, 336)),
+    'bios_720p': ('0d240200000000001c24', '331d', 'JetKVM 720p\n', 'BIOS1\n', (509, 286)),
+    'bios_svga': ('0d240300000000001c24', '281e', 'JetKVM SVGA\n', 'BIOS2\n', (400, 300)),
+}
+
+BIOS = {
+    # Preferred DTD, CTA video codes. Only the DTD is marked native.
+    'bios_720p': ('720p60', [4, 1]),
+    'bios_svga': ('800x600p60', [1]),
 }
 
 def preset(identity='default'):
     ids, size, name, serial, image_mm = IDENTITIES[identity]
+    preferred, svds = BIOS.get(identity, ('1080p30', [34, 62, 4, 1]))
     base = bytearray.fromhex('00ffffffffffff00' + ids + '010380' + size + '780aee95a3544c99260f5054')
     base += bytes([0x21, 0, 0])  # established: 640x480p60 and 800x600p60
     base += b'\x01\x01' * 8  # standard timings cannot encode refresh below 60 Hz
-    base += dtd('1080p30', image_mm)
+    base += dtd(preferred, image_mm)
     base += descriptor(0xfc, name)
-    # No range/formula descriptor: publish discrete timings only.
-    base += bytes([0, 0, 0, 0x10, 0]) + bytes(13)
+    if identity in BIOS:
+        # EDID 1.3 sync limits span VGA, SVGA and (on 720p only) VIC 4.
+        hmax, clock = (45, 8) if preferred == '720p60' else (38, 4)
+        base += bytes([0, 0, 0, 0xfd, 0, 59, 61, 31, hmax, clock, 0, 10]) + b' ' * 6
+    else:
+        base += bytes([0, 0, 0, 0x10, 0]) + bytes(13)
     base += descriptor(0xff, serial)
     base += bytes([1, 0])
     base[127] = -sum(base) & 255
     # CTA lists supported progressive video VICs; audio uses USB.
-    svds = [0x22, 0x3e, 0x04, 0x01]  # 1080p30, 720p30, 720p60, 640x480p60
     blocks = bytes([0x40 | len(svds), *svds,
                     0x67, 0x03, 0x0c, 0, 0x10, 0, 0, 0x21,
                     # Video Capability: YCC and RGB quantization selectable;
@@ -97,8 +112,9 @@ def preset(identity='default'):
     # Underscan IT formats, YCbCr 4:4:4 and 4:2:2, one native detailed
     # timing; no Basic Audio.
     extension = bytearray([2, 3, 4+len(blocks), 0xb1]) + blocks
-    for mode in ('1024x768p30', '1280x800p30', '1280x1024p30', '1440x900p30',
-                 '1680x1050p30'):
+    extra_modes = () if identity in BIOS else (
+        '1024x768p30', '1280x800p30', '1280x1024p30', '1440x900p30', '1680x1050p30')
+    for mode in extra_modes:
         extension += dtd(mode, image_mm)
     extension += bytes(128-len(extension))
     extension[127] = -sum(extension) & 255
