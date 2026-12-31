@@ -1,4 +1,3 @@
-"""Render both LUNs and the OTA sample through the firmware's cJSON path."""
 import json
 from pathlib import Path
 import subprocess

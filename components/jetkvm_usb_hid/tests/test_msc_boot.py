@@ -1,4 +1,3 @@
-"""Run production MSC callbacks, local reads and both read-ahead paths."""
 import os
 from pathlib import Path
 import subprocess

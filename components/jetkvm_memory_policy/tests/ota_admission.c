@@ -1,4 +1,3 @@
-/* Included by test_tls_admission.py with the real memory policy and OTA guard. */
 #include "jetkvm_ota.h"
 
 #define JETKVM_NETBIRD 1
