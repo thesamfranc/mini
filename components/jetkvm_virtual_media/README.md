@@ -1,6 +1,6 @@
 # JetKVM virtual media storage
 
-This component stores disk images on the TF (microSD) card and presents one image at a time to the target host as a 512-byte block device. It backs the mass-storage LUN that `jetkvm_usb_hid` exposes, through `jetkvm_virtual_media_read`, `_write` and `_sync`. It can also serve images from HTTP(S) servers and a built-in installer disc.
+This component stores disk images on the TF (microSD) card and presents one image at a time to the target host as a disk with 512-byte blocks or a CD-ROM with 2048-byte blocks. It backs the corresponding [mass-storage LUN](../jetkvm_usb_hid/README.md#virtual-media-drive) through `jetkvm_virtual_media_read`, `_write` and `_sync`. It can also serve images from HTTP(S) servers and a built-in installer disc.
 
 ## Interface
 
@@ -24,7 +24,7 @@ Uploads and downloads write `<filename>.incomplete` in order and rename it after
 
 Reads and writes from the host:
 
-- Local images use read-ahead: a worker on CPU0 reads the next span into the upload DMA scratch buffer while TinyUSB sends the current one. Random or unaligned reads are synchronous.
+- Local images use read-ahead: a worker on CPU0 reads the next span into two 128 KiB PSRAM slots. Without the slot cache, it uses the shared 16 KiB DMA scratch buffer. Cache misses use the storage mutex and seek only if the file pointer differs from the requested offset.
 - HTTP images have no block-device layer in between. Each `READ(10)` issues a synchronous Range request with a five-second timeout, and the `206` response's `Content-Range` must match exactly. HTTPS uses the ESP-IDF certificate bundle.
 - `Disk` writes must be 512-byte aligned and inside the original size. The USB layer advertises a write-back cache and maps `SYNCHRONIZE CACHE`, stop and eject to `f_sync` or `f_close`, so `f_write` alone is not durable.
 

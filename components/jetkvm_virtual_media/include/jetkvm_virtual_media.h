@@ -304,10 +304,12 @@ uint32_t jetkvm_virtual_media_medium_generation(void);
  * partial 512-byte block are zero padded, as required by MSC block transport.
  * Fails with ESP_ERR_INVALID_STATE when the medium is not the one of
  * `medium_generation`, so that a read meant for one image never returns
- * another image's data.
+ * another image's data. Optional fat_error receives the FatFs failure
+ * code for a failed foreground seek or read, zero otherwise.
  */
 esp_err_t jetkvm_virtual_media_read(uint32_t medium_generation,
-                                   uint64_t offset, void *buffer, size_t size);
+                                   uint64_t offset, void *buffer, size_t size,
+                                   uint8_t *fat_error);
 /**
  * Called for each video frame handed to the WebRTC peer. On the Wi-Fi Mini,
  * HTTP(S) image reads are paced while video frames are being sent.

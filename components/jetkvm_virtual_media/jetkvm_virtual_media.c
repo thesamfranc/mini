@@ -1385,7 +1385,7 @@ static esp_err_t storage_sync_locked(void)
 static esp_err_t storage_read_locked(uint64_t offset, void *buffer, size_t size,
                                      UINT *read_size,
                                      uint32_t *seek_elapsed_us,
-                                     uint32_t *read_elapsed_us)
+                                     uint32_t *read_elapsed_us, uint8_t *fat_error)
 {
     size_t readable = offset < s_ctx.image_size ?
         (size_t)((s_ctx.image_size - offset) < size ?
@@ -1414,6 +1414,9 @@ static esp_err_t storage_read_locked(uint64_t offset, void *buffer, size_t size,
         result = f_read(&s_ctx.image, buffer, (UINT)readable, read_size);
         *read_elapsed_us =
             (uint32_t)(esp_timer_get_time() - read_started_us);
+    }
+    if (fat_error != NULL) {
+        *fat_error = (uint8_t)result;
     }
     esp_err_t error = fat_result(result);
     if (error == ESP_OK && *read_size == readable) {
@@ -1671,7 +1674,7 @@ static void tf_prefetch_task(void *argument)
                     uint32_t read_us = 0U;
                     esp_err_t error = storage_read_locked(
                         slot_offset, slot_buf, slot_size,
-                        &read_size, &seek_us, &read_us);
+                        &read_size, &seek_us, &read_us, NULL);
                     uint32_t elapsed_us =
                         (uint32_t)(esp_timer_get_time() - lock_acquired_us);
                     s_ctx.io_stats.prefetch_jobs++;
@@ -1729,7 +1732,7 @@ static void tf_prefetch_task(void *argument)
             uint32_t read_us = 0U;
             esp_err_t error = storage_read_locked(
                 offset, s_tf_upload_dma_bounce + buffer_offset, size,
-                &read_size, &seek_us, &read_us);
+                &read_size, &seek_us, &read_us, NULL);
             uint32_t elapsed_us =
                 (uint32_t)(esp_timer_get_time() - started_us);
             s_ctx.io_stats.prefetch_jobs++;
@@ -3097,8 +3100,12 @@ static bool try_tf_slot_hit(uint32_t medium_generation, uint64_t offset,
 #endif
 
 esp_err_t jetkvm_virtual_media_read(uint32_t medium_generation,
-                                   uint64_t offset, void *buffer, size_t size)
+                                   uint64_t offset, void *buffer, size_t size,
+                                   uint8_t *fat_error)
 {
+    if (fat_error != NULL) {
+        *fat_error = 0U;
+    }
     ESP_RETURN_ON_FALSE(buffer != NULL || size == 0U, ESP_ERR_INVALID_ARG,
                         TAG, "buffer null");
     int64_t call_started_us = esp_timer_get_time();
@@ -3268,14 +3275,14 @@ esp_err_t jetkvm_virtual_media_read(uint32_t medium_generation,
             s_ctx.prefetch_ready_us = 0;
             read_error = storage_read_locked(
                 offset, buffer, size, &read_size, &seek_elapsed_us,
-                &read_elapsed_us);
+                &read_elapsed_us, fat_error);
             s_ctx.io_stats.prefetch_miss_bytes += read_size;
         }
 #else
         s_ctx.io_stats.prefetch_misses++;
         read_error = storage_read_locked(
             offset, buffer, size, &read_size, &seek_elapsed_us,
-            &read_elapsed_us);
+            &read_elapsed_us, fat_error);
         s_ctx.io_stats.prefetch_miss_bytes += read_size;
 #endif
     }
