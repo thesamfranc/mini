@@ -12,14 +12,14 @@ SOURCE = (ROOT / 'jetkvm_memory_policy.c').read_text()
 HEADER = (ROOT / 'include/jetkvm_memory_policy.h').read_text()
 
 
-def function(name):
-    match = re.search(r'(?:static )?(?:(?:bool|void|esp_err_t|int32_t|size_t) |jetkvm_memory_policy_tls_admission_t \*)' + name + r'\([^;]*?\)\s*\{', SOURCE, re.S)
+def function(name, source=SOURCE):
+    match = re.search(r'(?:static )?(?:(?:bool|void|esp_err_t|int32_t|size_t) |jetkvm_memory_policy_tls_admission_t \*)' + name + r'\([^;]*?\)\s*\{', source, re.S)
     assert match, name
     depth, end = 1, match.end()
     while depth:
-        depth += (SOURCE[end] == '{') - (SOURCE[end] == '}')
+        depth += (source[end] == '{') - (source[end] == '}')
         end += 1
-    return SOURCE[match.start():end]
+    return source[match.start():end]
 
 
 logic = '\n'.join(function(name) for name in (
@@ -36,6 +36,7 @@ logic = '\n'.join(function(name) for name in (
     'jetkvm_memory_policy_reserve_tls_session',
     'jetkvm_memory_policy_wait_reserve_tls_open_connection',
     'jetkvm_memory_policy_release', 'jetkvm_memory_policy_get_tls_admissions',
+    'jetkvm_memory_policy_get_ota_admission',
 ))
 
 # The counts of Wi-Fi link blocks are the sizes that depend on the board: the
@@ -79,8 +80,9 @@ types = [value for value in re.findall(r'typedef struct \{.*?\} \w+;', HEADER, r
          if value.endswith((' jetkvm_memory_policy_snapshot_t;',
                             ' jetkvm_memory_policy_request_t;',
                             ' jetkvm_memory_policy_reservation_t;',
-                            ' jetkvm_memory_policy_tls_admission_t;'))]
-assert len(types) == 4
+                            ' jetkvm_memory_policy_tls_admission_t;',
+                            ' jetkvm_memory_policy_ota_admission_t;'))]
+assert len(types) == 5
 slot = re.search(r'typedef struct \{.*?\} reservation_slot_t;', SOURCE, re.S).group(0)
 prefix = r"""
 #include <assert.h>
@@ -114,6 +116,7 @@ static struct { bool active; size_t working_set_bytes; } s_video_rebuild;
 static jetkvm_memory_policy_tls_admission_t
     tls_admission_storage[JETKVM_MEMORY_TLS_ADMISSION_OWNERS];
 static jetkvm_memory_policy_tls_admission_t *s_tls_admissions = tls_admission_storage;
+static jetkvm_memory_policy_ota_admission_t s_ota_admission;
 static atomic_uint s_admission_denials, s_video_rebuild_blocked_materializations;
 /* The timer's callback does not wait for the mutex. */
 static int xSemaphoreTake(void *mutex, uint32_t ticks) {
@@ -202,6 +205,7 @@ static void reset(void) {
     assert(!held);
     memset(s_reservations, 0, sizeof(s_reservations));
     memset(tls_admission_storage, 0, sizeof(tls_admission_storage));
+    memset(&s_ota_admission, 0, sizeof(s_ota_admission));
     s_video_rebuild.active = false;
     deny_mutex = false;
     heap_reads = 0;
@@ -753,7 +757,10 @@ static void beside_other_reservations(void) {
     assert(!jetkvm_memory_policy_reserve_tls("ota-download", &tls));
 }
 
+#include "ota_admission.c"
+
 int main(void) {
+    ota_admission();
     sizes_and_floors();
     largest_block();
     admitted_at_once();
@@ -768,10 +775,22 @@ int main(void) {
 with tempfile.TemporaryDirectory(prefix='p4-tls-admission-') as temporary:
     directory = Path(temporary)
     source = directory / 'test.c'
+    ota = ROOT.parent / 'jetkvm_ota'
+    ota_source = (ota / 'jetkvm_ota.c').read_text()
+    guard = ota_source[ota_source.index('typedef struct {', ota_source.index('/* ---- HTTP download helpers')):
+                       ota_source.index('static esp_err_t http_open(')]
+    definitions = re.findall(r'^#define OTA_(?:ERR_TLS_ADMISSION|ERROR_TLS_ADMISSION|ERROR_NO_MEMORY_CHECK|CHECK_TIMEOUT_MS|METADATA_BUFFER_BYTES) (?:\\\n)?[^\n]*', ota_source, re.M)
+    (directory / 'ota_guard.h').write_text('\n'.join([
+        *definitions, guard, function('fetch_metadata', ota_source),
+        function('jetkvm_ota_check_update', ota_source),
+    ]))
     source.write_text('\n'.join([prefix, *macros, *types, slot, mock, logic, cases]))
     for board, defines in BOARDS.items():
         executable = directory / board
         subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
                         '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
+                        '-I', str(directory), '-I', str(ROOT / 'tests'),
+                        '-I', str(ota / 'include'), '-I', str(ota / 'tests/compat'),
+                        '-I', str(ROOT.parent / 'control_protocol/include'),
                         *defines, str(source), '-o', str(executable)], check=True)
         subprocess.run([str(executable)], check=True)

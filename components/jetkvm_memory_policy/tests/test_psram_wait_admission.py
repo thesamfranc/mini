@@ -49,8 +49,9 @@ types = [value for value in re.findall(r'typedef struct \{.*?\} \w+;', HEADER, r
          if value.endswith((' jetkvm_memory_policy_snapshot_t;',
                             ' jetkvm_memory_policy_request_t;',
                             ' jetkvm_memory_policy_reservation_t;',
-                            ' jetkvm_memory_policy_tls_admission_t;'))]
-assert len(types) == 4
+                            ' jetkvm_memory_policy_tls_admission_t;',
+                            ' jetkvm_memory_policy_ota_admission_t;'))]
+assert len(types) == 5
 slot = re.search(r'typedef struct \{.*?\} reservation_slot_t;', SOURCE, re.S).group(0)
 prefix = r'''
 #include <assert.h>
@@ -80,6 +81,7 @@ static struct { bool active; size_t working_set_bytes; } s_video_rebuild;
 static jetkvm_memory_policy_tls_admission_t
     tls_admission_storage[JETKVM_MEMORY_TLS_ADMISSION_OWNERS];
 static jetkvm_memory_policy_tls_admission_t *s_tls_admissions = tls_admission_storage;
+static jetkvm_memory_policy_ota_admission_t s_ota_admission;
 static atomic_uint s_admission_denials, s_video_rebuild_blocked_materializations;
 static int xSemaphoreTake(void *mutex, uint32_t ticks) {
     assert(mutex == &mutex_storage && ticks == portMAX_DELAY && !held);

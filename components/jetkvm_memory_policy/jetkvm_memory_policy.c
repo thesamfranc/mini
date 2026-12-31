@@ -74,6 +74,7 @@ static video_rebuild_state_t s_video_rebuild;
 static uint32_t s_next_video_rebuild_generation = 1U;
 /* Telemetry only; kept in PSRAM so it costs no internal RAM. */
 static jetkvm_memory_policy_tls_admission_t *s_tls_admissions;
+static jetkvm_memory_policy_ota_admission_t s_ota_admission;
 /* While a TLS reservation is held, this timer reads the free internal and
  * DMA-capable RAM every JETKVM_MEMORY_TLS_WATCH_MS (watch_sample()). */
 static esp_timer_handle_t s_watch_timer;
@@ -603,6 +604,18 @@ void jetkvm_memory_policy_get_snapshot_cached(
     memory_policy_snapshot(snapshot, false);
 }
 
+bool jetkvm_memory_policy_get_ota_admission(
+    jetkvm_memory_policy_ota_admission_t *out)
+{
+    if (out == NULL || s_reservation_mutex == NULL ||
+        xSemaphoreTake(s_reservation_mutex, 0) != pdTRUE) {
+        return false;
+    }
+    *out = s_ota_admission;
+    xSemaphoreGive(s_reservation_mutex);
+    return out->reason != NULL;
+}
+
 size_t jetkvm_memory_policy_get_tls_admissions(
     jetkvm_memory_policy_tls_admission_t *admissions, size_t capacity)
 {
@@ -655,7 +668,8 @@ static bool request_fits(
     const jetkvm_memory_policy_request_t *request,
     size_t reserved_internal, size_t reserved_dma, size_t reserved_psram,
     size_t reserved_storage_ingress, size_t reserved_internal_largest,
-    size_t reserved_dma_largest, size_t reserved_psram_largest)
+    size_t reserved_dma_largest, size_t reserved_psram_largest,
+    const char **failure)
 {
     const bool ingress_fits =
         reserved_storage_ingress <=
@@ -663,18 +677,32 @@ static bool request_fits(
         request->storage_ingress_bytes <=
             JETKVM_MEMORY_STORAGE_INGRESS_TOTAL_MAX_BYTES -
                 reserved_storage_ingress;
-    return ingress_fits && has_projected_floor(
-               memory->internal_free, reserved_internal,
-               request->internal_bytes,
-               JETKVM_MEMORY_INTERNAL_ADMISSION_FLOOR_BYTES) &&
-           has_projected_floor(
-               memory->dma_free, reserved_dma, request->dma_bytes,
-               JETKVM_MEMORY_DMA_ADMISSION_FLOOR_BYTES) &&
-           psram_fits(memory, request, reserved_psram, reserved_psram_largest) &&
-           request->internal_largest_block <= memory->internal_largest &&
-           reserved_internal_largest <= memory->internal_largest &&
-           request->dma_largest_block <= memory->dma_largest &&
-           reserved_dma_largest <= memory->dma_largest;
+    const char *reason = NULL;
+    if (!ingress_fits) {
+        reason = "storage-ingress";
+    } else if (!has_projected_floor(memory->internal_free, reserved_internal,
+                                    request->internal_bytes,
+                                    JETKVM_MEMORY_INTERNAL_ADMISSION_FLOOR_BYTES)) {
+        reason = "internal-floor";
+    } else if (!has_projected_floor(memory->dma_free, reserved_dma,
+                                    request->dma_bytes,
+                                    JETKVM_MEMORY_DMA_ADMISSION_FLOOR_BYTES)) {
+        reason = "dma-floor";
+    } else if (!psram_fits(memory, request, reserved_psram, reserved_psram_largest)) {
+        reason = request->psram_largest_block > memory->psram_largest ||
+                 reserved_psram_largest > memory->psram_largest ?
+                     "psram-block" : "psram-floor";
+    } else if (request->internal_largest_block > memory->internal_largest ||
+               reserved_internal_largest > memory->internal_largest) {
+        reason = "internal-block";
+    } else if (request->dma_largest_block > memory->dma_largest ||
+               reserved_dma_largest > memory->dma_largest) {
+        reason = "dma-block";
+    }
+    if (failure != NULL) {
+        *failure = reason;
+    }
+    return reason == NULL;
 }
 
 /* Whether an active video rebuild keeps the request out. A rebuild keeps
@@ -737,6 +765,7 @@ static bool reserve_with_domain(
     };
     watch_held_tls(memory.internal_free, memory.dma_free);
 
+    uint32_t active_reservations = 0U;
     size_t reserved_internal = 0U;
     size_t reserved_dma = 0U;
     size_t reserved_psram = 0U;
@@ -757,6 +786,7 @@ static bool reserve_with_domain(
             }
             continue;
         }
+        ++active_reservations;
         reserved_internal += slot->request.internal_bytes;
         reserved_dma += slot->request.dma_bytes;
         reserved_psram += slot->request.psram_bytes;
@@ -774,20 +804,43 @@ static bool reserve_with_domain(
             reserved_psram_largest = slot->request.psram_largest_block;
         }
     }
+    const char *failure = NULL;
     const bool fits = psram_only ?
         psram_fits(&memory, request, reserved_psram, reserved_psram_largest) :
         request_fits(&memory, request, reserved_internal, reserved_dma,
                      reserved_psram, reserved_storage_ingress,
                      reserved_internal_largest,
-                     reserved_dma_largest, reserved_psram_largest);
+                     reserved_dma_largest, reserved_psram_largest, &failure);
     accepted = !blocked_by_video_rebuild &&
         free_slot < JETKVM_MEMORY_RESERVATION_SLOTS && fits;
     if (!accepted && wait_for_tickets && !blocked_by_video_rebuild &&
         free_slot < JETKVM_MEMORY_RESERVATION_SLOTS &&
-        request_fits(&memory, request, 0U, 0U, 0U, 0U, 0U, 0U, 0U)) {
+        request_fits(&memory, request, 0U, 0U, 0U, 0U, 0U, 0U, 0U, NULL)) {
         *deferred = true;
         xSemaphoreGive(s_reservation_mutex);
         return false;
+    }
+    if (tls && owner != NULL && strcmp(owner, "ota-download") == 0) {
+        s_ota_admission = (jetkvm_memory_policy_ota_admission_t) {
+            .admitted = s_ota_admission.admitted + accepted,
+            .denied = s_ota_admission.denied + !accepted,
+            .released = s_ota_admission.released,
+            .active = s_ota_admission.active + accepted,
+            .internal_free = memory.internal_free,
+            .internal_largest = memory.internal_largest,
+            .dma_free = memory.dma_free,
+            .dma_largest = memory.dma_largest,
+            .psram_free = memory.psram_free,
+            .psram_largest = memory.psram_largest,
+            .reserved_internal = (uint32_t)reserved_internal,
+            .reserved_dma = (uint32_t)reserved_dma,
+            .reserved_psram = (uint32_t)reserved_psram,
+            .active_reservations = active_reservations,
+            .requested_bytes = (uint32_t)request->internal_bytes,
+            .reason = accepted ? "admitted" :
+                      free_slot == JETKVM_MEMORY_RESERVATION_SLOTS ?
+                          "no-slot" : failure,
+        };
     }
     jetkvm_memory_policy_tls_admission_t *record = !tls ? NULL :
         record_tls_admission(
@@ -1031,6 +1084,10 @@ void jetkvm_memory_policy_release(
     reservation_slot_t *slot = &s_reservations[reservation->slot];
     if (slot->active && slot->generation == reservation->generation) {
         const bool tls = slot->tls;
+        if (tls && slot->owner != NULL && strcmp(slot->owner, "ota-download") == 0) {
+            ++s_ota_admission.released;
+            --s_ota_admission.active;
+        }
         if (tls) {
             watch_held_tls(
                 (uint32_t)heap_caps_get_free_size(

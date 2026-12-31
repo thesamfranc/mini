@@ -25,8 +25,9 @@ def function(name):
 types = [t for t in re.findall(r"typedef struct \{.*?\} \w+;", header, re.S)
          if t.endswith((" jetkvm_memory_policy_snapshot_t;",
                         " jetkvm_memory_policy_request_t;",
-                        " jetkvm_memory_policy_tls_admission_t;"))]
-assert len(types) == 3
+                        " jetkvm_memory_policy_tls_admission_t;",
+                        " jetkvm_memory_policy_ota_admission_t;"))]
+assert len(types) == 4
 declarations = source[source.index("typedef struct {"):
                       source.index("static uint32_t clamp_u32")]
 stubs = r'''

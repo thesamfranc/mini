@@ -301,6 +301,31 @@ typedef struct {
     uint32_t held_under_floor;
 } jetkvm_memory_policy_tls_admission_t;
 
+/* Last completed OTA reservation decision. Free/contiguous bytes and other
+ * tickets are sampled under the arbiter before admission. Only the counters
+ * change on release. The reason is a fixed literal, never a URL or error body. */
+typedef struct {
+    uint32_t admitted;
+    uint32_t denied;
+    uint32_t released;
+    uint32_t active;
+    uint32_t internal_free;
+    uint32_t internal_largest;
+    uint32_t dma_free;
+    uint32_t dma_largest;
+    uint32_t psram_free;
+    uint32_t psram_largest;
+    uint32_t reserved_internal;
+    uint32_t reserved_dma;
+    uint32_t reserved_psram;
+    uint32_t active_reservations;
+    uint32_t requested_bytes;
+    const char *reason;
+} jetkvm_memory_policy_ota_admission_t;
+
+bool jetkvm_memory_policy_get_ota_admission(
+    jetkvm_memory_policy_ota_admission_t *out);
+
 /** Create the control/LVGL PSRAM heaps and install cJSON hooks before workers. */
 esp_err_t jetkvm_memory_policy_init(void);
 
