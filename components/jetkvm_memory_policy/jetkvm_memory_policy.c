@@ -718,9 +718,7 @@ static bool video_rebuild_blocks(
            (!psram_only || s_video_rebuild.working_set_bytes != 0U);
 }
 
-/* With wait_for_tickets, a request that only other owners' tickets keep
- * out is deferred as one a video rebuild blocks is: *deferred, and no
- * denial recorded. */
+/* Deferred requests record only their final admission decision. */
 static bool reserve_with_domain(
     const char *owner, const jetkvm_memory_policy_request_t *request,
     bool tls, bool psram_only, jetkvm_memory_policy_reservation_t *reservation,
@@ -813,14 +811,19 @@ static bool reserve_with_domain(
                      reserved_dma_largest, reserved_psram_largest, &failure);
     accepted = !blocked_by_video_rebuild &&
         free_slot < JETKVM_MEMORY_RESERVATION_SLOTS && fits;
+    const bool ota = tls && owner != NULL && strcmp(owner, "ota-download") == 0;
+    /* SDIO frames consume internal DMA memory without a reservation. The
+     * OTA worker can wait for them to drain, even with no competing ticket.
+     * Each retry takes a fresh snapshot and must still pass every floor. */
     if (!accepted && wait_for_tickets && !blocked_by_video_rebuild &&
         free_slot < JETKVM_MEMORY_RESERVATION_SLOTS &&
-        request_fits(&memory, request, 0U, 0U, 0U, 0U, 0U, 0U, 0U, NULL)) {
+        (ota ? psram_fits(&memory, request, 0U, 0U) :
+         request_fits(&memory, request, 0U, 0U, 0U, 0U, 0U, 0U, 0U, NULL))) {
         *deferred = true;
         xSemaphoreGive(s_reservation_mutex);
         return false;
     }
-    if (tls && owner != NULL && strcmp(owner, "ota-download") == 0) {
+    if (ota) {
         s_ota_admission = (jetkvm_memory_policy_ota_admission_t) {
             .admitted = s_ota_admission.admitted + accepted,
             .denied = s_ota_admission.denied + !accepted,
@@ -996,7 +999,7 @@ static bool reserve_tls_with_domain(
 }
 
 /* Tries every JETKVM_MEMORY_TLS_RETRY_MS for up to JETKVM_MEMORY_TLS_WAIT_MS
- * while only other owners' reservations keep the request out, then once
+ * while the arbiter defers the request, then once
  * more without a wait, which records the outcome. */
 static bool wait_reserve_tls_with_domain(
     const char *owner, size_t bytes, size_t link_bytes,

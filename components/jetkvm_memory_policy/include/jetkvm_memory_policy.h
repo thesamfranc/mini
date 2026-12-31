@@ -94,7 +94,7 @@ extern "C" {
 #define JETKVM_MEMORY_DOWNLOAD_LINK_RESERVE_BYTES \
     (JETKVM_MEMORY_DOWNLOAD_LINK_BLOCKS * JETKVM_MEMORY_WIFI_LINK_BLOCK_BYTES)
 /* A waiting TLS reservation is tried this often, for at most this long,
- * while other owners' reservations keep it out. A reservation for one HTTPS
+ * while waiting for reservations or transient OTA pressure. A reservation for one HTTPS
  * image request ends in milliseconds; one for a handshake ends when the
  * handshake does, 225 to 390 ms with a server that answers. */
 #define JETKVM_MEMORY_TLS_RETRY_MS 20U
@@ -395,8 +395,9 @@ bool jetkvm_memory_policy_reserve_tls(
  * keep this one out (free memory would admit it), it tries again every
  * JETKVM_MEMORY_TLS_RETRY_MS for up to JETKVM_MEMORY_TLS_WAIT_MS and records
  * no denial for these tries; then it tries once more, which records the
- * outcome. When free memory alone is short, it is refused at once. It blocks
- * the calling task, so it is not for the TinyUSB task.
+ * outcome. OTA also waits for transient internal or DMA heap pressure
+ * from the link. Other owners fail immediately on insufficient free memory.
+ * This blocks the calling task and is not for the TinyUSB task.
  */
 bool jetkvm_memory_policy_wait_reserve_tls(
     const char *owner, jetkvm_memory_policy_reservation_t *reservation);

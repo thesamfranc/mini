@@ -83,9 +83,30 @@ static void ota_admission(void)
     reset();
     sample_t current;
     assert(!jetkvm_memory_policy_get_ota_admission(&current));
+    /* One SDIO frame frees its DMA buffer independently of policy tickets. */
+    if (WIFI) {
+        heap(INTERNAL_FLOOR + CONN, DMA_FLOOR + CONN);
+        allocate(1604);
+        drain_at = 3;
+        check_status("");
+        assert(delays == drain_at && opens == 1 && sample("admitted").denied == 0);
+        assert(active_slots() == 0 && !timer_runs);
+        reset();
+        heap(INTERNAL_FLOOR + CONNECTION + QUEUE, DMA_FLOOR + CONNECTION + QUEUE);
+        allocate(1604);
+        drain_at = JETKVM_MEMORY_TLS_WAIT_MS / JETKVM_MEMORY_TLS_RETRY_MS;
+        ota_http_guard_t image;
+        assert(http_guard_init(&image, "https://test.invalid", true) == ESP_OK);
+        assert(delays == drain_at && sample("admitted").denied == 0);
+        http_guard_done(&image);
+        assert(active_slots() == 0 && !timer_runs);
+        opens = 0;
+        reset();
+        puts("OTA transient SDIO pressure: metadata and image recovered");
+    }
     heap(154600, DMA_FLOOR + CONN - 1);
     assert(refusal("dma-floor").denied == 1);
-    assert(opens == 0 && active_slots() == 0 && delays == 0);
+    assert(opens == 0 && active_slots() == 0 && delays == JETKVM_MEMORY_TLS_WAIT_MS / JETKVM_MEMORY_TLS_RETRY_MS);
     printf("OTA TLS refusal at DMA=%u, HTTP opens=%u: PASS\n", memory.dma_free, opens);
     assert(xSemaphoreTake(s_reservation_mutex, 0) == pdTRUE);
     assert(!jetkvm_memory_policy_get_ota_admission(&current));

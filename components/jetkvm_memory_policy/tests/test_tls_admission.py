@@ -152,11 +152,13 @@ static size_t heap_caps_get_free_size(unsigned caps) {
 void jetkvm_memory_policy_release(jetkvm_memory_policy_reservation_t *reservation);
 /* vTaskDelay() counts the waits and can end another owner's reservation at one. */
 #define pdMS_TO_TICKS(ms) (ms)
-static unsigned delays, release_at_delay;
+static unsigned delays, release_at_delay, drain_at;
+static void give_back(uint32_t bytes);
 static jetkvm_memory_policy_reservation_t *release_at;
 static void vTaskDelay(uint32_t ticks) {
     assert(!held && ticks == JETKVM_MEMORY_TLS_RETRY_MS);
-    if (++delays == release_at_delay) jetkvm_memory_policy_release(release_at);
+    if (++delays == drain_at) give_back(1604);
+    if (delays == release_at_delay) jetkvm_memory_policy_release(release_at);
 }
 static size_t heap_caps_get_largest_free_block(unsigned caps) {
     assert(held);
@@ -209,7 +211,7 @@ static void reset(void) {
     s_video_rebuild.active = false;
     deny_mutex = false;
     heap_reads = 0;
-    release_at = NULL; release_at_delay = 0; delays = 0;
+    release_at = NULL; release_at_delay = 0; delays = drain_at = 0;
     s_admission_denials = s_video_rebuild_blocked_materializations = 0;
     timer_runs = s_watch_running = false;
     heap(154600, 123700);
@@ -534,7 +536,7 @@ static void waiting(void) {
     memory.internal_free -= QUEUE - TLS_LINK; memory.dma_free -= QUEUE - TLS_LINK;
     /* Reservations that outlast the wait: one denial, after the whole wait. */
     assert(jetkvm_memory_policy_reserve_tls("osvc-update", &a));
-    release_at = NULL; release_at_delay = 0; delays = 0;
+    release_at = NULL; release_at_delay = 0; delays = drain_at = 0;
     assert(!jetkvm_memory_policy_wait_reserve_tls("https-media-check", &waiter) && !waiter.active);
     assert(delays == JETKVM_MEMORY_TLS_WAIT_MS / JETKVM_MEMORY_TLS_RETRY_MS);
     assert(s_admission_denials == 1 && record_of("https-media-check")->denied == 1);
