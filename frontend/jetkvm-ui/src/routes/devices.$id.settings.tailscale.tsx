@@ -4,6 +4,7 @@ import { Navigate, useNavigate } from "react-router";
 import Card from "@components/Card";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import TailscaleCard from "@components/TailscaleCard";
+import { VpnSelector, useVpnStatus } from "@components/VpnSelector";
 import { useCapability, useDeviceStore } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
 
@@ -13,6 +14,7 @@ export default function SettingsTailscaleRoute() {
   const navigate = useNavigate();
   const tailscale = useCapability("tailscale");
   const hasNetBird = useCapability("netbird");
+  const vpn = useVpnStatus(hasNetBird);
   const reported = useDeviceStore(state => state.capabilities !== null);
   if (reported && !tailscale && !hasNetBird) return <Navigate to="../general" replace />;
   return (
@@ -22,9 +24,12 @@ export default function SettingsTailscaleRoute() {
         title={m.tailscale_title()}
         description={m.tailscale_page_description()}
       />
+      <VpnSelector status={vpn} />
       {hasNetBird && !tailscale ? (
         <Card>
-          <p className="p-4 text-sm text-ink-muted">{m.netbird_tailscale_inactive()}</p>
+          <p className="p-4 text-sm text-ink-muted">
+            {vpn?.manageable === false ? m.netbird_access() : m.netbird_tailscale_inactive()}
+          </p>
         </Card>
       ) : (
         <Card>
@@ -36,7 +41,7 @@ export default function SettingsTailscaleRoute() {
           </div>
         </Card>
       )}
-      {tailscale && <TailscaleCard />}
+      {tailscale && <TailscaleCard vpnSelector={!!(vpn?.manageable && vpn.vpnMode)} />}
     </div>
   );
 }

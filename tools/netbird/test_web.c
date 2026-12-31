@@ -14,6 +14,7 @@ static atomic_int saved = ESP_ERR_NVS_NOT_FOUND;
 static atomic_bool ready, busy, failed, removing;
 static jetkvm_vpn_mode_t mode = VPN_TAILSCALE;
 static bool updating, erase, toggled, storage_error;
+static jetkvm_vpn_mode_t chosen;
 static int reboots;
 static uint8_t phase;
 static void (*queued)(void *);
@@ -28,7 +29,12 @@ static void (*queued)(void *);
 static bool jetkvm_ota_is_update_pending(void) { return updating; }
 bool jetkvm_vpn_restart_allowed(void) { return true; }
 jetkvm_vpn_mode_t jetkvm_vpn_mode(void) { return mode; }
-bool jetkvm_vpn_save_toggle(jetkvm_vpn_mode_t m) { return toggled = m == VPN_NETBIRD; }
+bool jetkvm_vpn_save_toggle(jetkvm_vpn_mode_t m)
+{
+    chosen = m;
+    toggled = true;
+    return !storage_error;
+}
 static bool station_ready(void) { return true; }
 static bool store(bool clear) { erase = clear; return !storage_error; }
 static void esp_restart(void) { ++reboots; }
@@ -65,6 +71,18 @@ static cJSON *status(void)
     rpc_dispatch_result_t d = {0};
     assert(rpc_netbird_status(&ctx, NULL, &d) && d.result);
     return d.result;
+}
+
+static void select_mode(const char *current, const char *target, bool accept)
+{
+    rpc_dispatch_result_t d = {0};
+    cJSON *params = cJSON_CreateObject();
+    cJSON_AddStringToObject(params, "current", current);
+    cJSON_AddStringToObject(params, "target", target);
+    assert(rpc_vpn_select(&ctx, params, &d));
+    assert(accept ? cJSON_IsTrue(d.result) : d.error_code == -32000);
+    cJSON_Delete(params);
+    cJSON_Delete(d.result);
 }
 
 static void change(const char *action, bool accept)
@@ -107,6 +125,7 @@ int main(void)
         cJSON *s = status();
         assert(cJSON_GetArraySize(s) == 1 && cJSON_IsFalse(cJSON_GetObjectItem(s, "manageable")));
         cJSON_Delete(s);
+        select_mode("tailscale", "netbird", false);
         change("connect", false);
         change("join", false);
         assert(!queued);
@@ -160,5 +179,43 @@ int main(void)
     change("forget", true);
     finish();
     assert(erase && removing && reboots == 3);
-    puts("NetBird web control: PASS");
+    removing = erase = false;
+    select_mode("netbird", "netbird", false);
+    select_mode("netbird", "invalid", false);
+    select_mode("tailscale", "off", false);
+    const struct {
+        jetkvm_vpn_mode_t boot, toggle;
+        const char *current, *target;
+    } cases[] = {
+        {VPN_NETBIRD, VPN_TAILSCALE, "netbird", "tailscale"},
+        {VPN_TAILSCALE, VPN_NETBIRD, "tailscale", "netbird"},
+        {VPN_NETBIRD, VPN_NETBIRD, "netbird", "off"},
+        {VPN_TAILSCALE, VPN_TAILSCALE, "tailscale", "off"},
+        {VPN_OFF_NETBIRD, VPN_TAILSCALE, "off", "tailscale"},
+        {VPN_OFF_TAILSCALE, VPN_NETBIRD, "off", "netbird"},
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+        mode = cases[i].boot;
+        cJSON *s = status();
+        assert(!strcmp(cJSON_GetObjectItem(s, "vpnMode")->valuestring, cases[i].current));
+        cJSON_Delete(s);
+        int before = reboots;
+        select_mode(cases[i].current, cases[i].target, true);
+        select_mode(cases[i].current, cases[i].target, false);
+        finish();
+        assert(!failed && !erase && saved == ESP_OK && chosen == cases[i].toggle && reboots == before + 1);
+    }
+    int before = reboots;
+    storage_error = true;
+    select_mode("off", "tailscale", true);
+    finish();
+    assert(failed && reboots == before);
+    storage_error = false;
+    updating = true;
+    select_mode("off", "netbird", true);
+    finish();
+    assert(failed && reboots == before);
+    mode = VPN_UNAVAILABLE;
+    select_mode("unavailable", "tailscale", false);
+    puts("NetBird web control and exclusive VPN selection: PASS");
 }

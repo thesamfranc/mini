@@ -47,6 +47,7 @@ static const char *const s_web_ui_methods[] = {
     "setPersonControl", "createApiToken", "revokeApiToken",
     "setUsbDebuggingState", "startCloudAdoption", "getLocalAccess",
     "setLocalAccess", "setVideoSchedule", "getNetBirdStatus", "setNetBirdConfig",
+    "setVpnMode",
 };
 
 static bool listed(const char *const *names, size_t count, const char *name)

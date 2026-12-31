@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@components/ConfirmDialog";
 import { InputFieldWithLabel } from "@components/InputField";
 import { NetBirdIcon } from "@components/NetBirdIcon";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { VpnSelector } from "@components/VpnSelector";
 import { useCapability, useDeviceStore } from "@hooks/stores";
 import { useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
@@ -89,6 +90,7 @@ export default function SettingsNetBirdRoute() {
         description={m.netbird_description()}
         onBack={() => navigate("../remote")}
       />
+      <VpnSelector status={saving ? undefined : status} />
       <Card>
         <div className="space-y-4 p-4 text-sm text-ink">
           <div className="flex items-center gap-2">
@@ -172,23 +174,24 @@ export default function SettingsNetBirdRoute() {
                 </div>
               )}
               <div className="flex flex-wrap gap-2">
-                {status.enabled ? (
-                  <Button
-                    size="SM"
-                    theme="light"
-                    text={labels.disconnect}
-                    onClick={() => setConfirm("disconnect")}
-                    disabled={disabled}
-                  />
-                ) : (
-                  <Button
-                    size="SM"
-                    theme="primary"
-                    text={labels.connect}
-                    onClick={() => setConfirm("connect")}
-                    disabled={disabled}
-                  />
-                )}
+                {!status.vpnMode &&
+                  (status.enabled ? (
+                    <Button
+                      size="SM"
+                      theme="light"
+                      text={labels.disconnect}
+                      onClick={() => setConfirm("disconnect")}
+                      disabled={disabled}
+                    />
+                  ) : (
+                    <Button
+                      size="SM"
+                      theme="primary"
+                      text={labels.connect}
+                      onClick={() => setConfirm("connect")}
+                      disabled={disabled}
+                    />
+                  ))}
                 {status.enabled && status.configured && (
                   <Button
                     size="SM"
@@ -201,7 +204,7 @@ export default function SettingsNetBirdRoute() {
               </div>
             </>
           )}
-          {(error || (status?.manageable && status.failed)) && (
+          {(error || (status?.manageable && !status.vpnMode && status.failed)) && (
             <p role="alert" className="text-amber-700 dark:text-amber-400">
               {m.netbird_failed()}
             </p>

@@ -36,10 +36,21 @@ An invalid selection starts neither client. A failed connection never starts
 the other client.
 The hotspot screen keeps its setup information.
 
+### Web UI
+
+Open the Mini's Wi-Fi address from the same subnet and sign in with the
+device password. In **Settings → Remote access → VPN mode**, choose **NetBird**,
+**Tailscale** or **Off**. The same choice appears on both provider pages.
+Confirm the restart. Video and USB briefly stop. Reopen the Wi-Fi address
+after reboot to check the connection or finish first-time setup. The selected
+mode shows which client starts, even if it still needs a login.
+Switching and turning VPN off preserve both accounts. The selector is
+unavailable over a tunnel, via the bearer API or without a local password.
+
 ### Private Tailscale access
 
 Set a strong local password on a trusted LAN. Limit tailnet grants to the
-intended controller and required KVM ports. Select Tailscale on the Mini.
+intended controller and required KVM ports. Select Tailscale in the local web UI or on the Mini.
 At **Needs login**, visit its LAN address, open Settings → Tailscale and
 approve the browser login in the intended tailnet. Confirm the new machine
 in the admin console. Use its tailnet IPv4 address to visit the web UI.
@@ -49,7 +60,7 @@ establish media reachability.
 
 The device keeps its own node identity. No credentials ship in the image.
 Reauthorize on key expiry or after logout. If disabled in the Tailscale
-settings, enable it there again. Use the display for normal switching.
+settings, enable it there again. Use VPN mode for normal switching.
 The Tailscale web UI uses device authentication. The bearer API stays
 exclusive to NetBird and NetBird peers cannot open the web UI. The
 100.64.0.0/10 guard stays in force even with both clients off.

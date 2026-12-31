@@ -9,6 +9,7 @@ import { JetKVMMarkIcon, TailscaleIcon } from "@components/Icons";
 import { NetBirdIcon } from "@components/NetBirdIcon";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
+import { VpnSelector, useVpnStatus } from "@components/VpnSelector";
 import { type TailscaleStatus, useCapability } from "@hooks/stores";
 import { useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
@@ -108,7 +109,12 @@ function useStatus<T>(
 export default function SettingsRemoteRoute() {
   const { request } = useJsonRpc();
   const hasNetBird = useCapability("netbird");
-  const netbird = useStatus(request, "getNetBirdStatus", netBirdSummary, hasNetBird);
+  const vpn = useVpnStatus(hasNetBird);
+  const netbird = vpn
+    ? netBirdSummary(vpn)
+    : vpn === null
+      ? { status: m.remote_access_unavailable() }
+      : undefined;
   const hasTailscale = useCapability("tailscale");
   const hasWireguard = useCapability("wireguard");
   const cloud = useStatus(request, "getCloudState", cloudSummary);
@@ -202,6 +208,7 @@ export default function SettingsRemoteRoute() {
         title={m.remote_access_title()}
         description={m.remote_access_description()}
       />
+      <VpnSelector status={vpn} />
       {section(false)}
       {section(true)}
     </div>

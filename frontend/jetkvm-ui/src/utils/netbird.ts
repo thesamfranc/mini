@@ -1,9 +1,12 @@
 import { m } from "@localizations/messages.js";
 
+export type VpnMode = "off" | "netbird" | "tailscale";
+
 export type NetBirdStatus =
   | { manageable: false }
   | {
       manageable: true;
+      vpnMode?: VpnMode | "unavailable";
       enabled: boolean;
       configured: boolean;
       state: "Connected" | "Connecting" | "Disconnected" | "Degraded" | "NeedsSetup" | "Error";
