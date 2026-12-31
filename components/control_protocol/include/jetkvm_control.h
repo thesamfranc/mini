@@ -1578,6 +1578,7 @@ typedef struct {
     jetkvm_get_keyboard_led_state_fn get_keyboard_led_state;
     jetkvm_get_key_down_state_fn get_key_down_state;
     jetkvm_get_usb_state_fn get_usb_state;
+    bool (*get_boot_diagnostics)(cJSON *result);
     jetkvm_usb_configuration_context_t usb_configuration;
     jetkvm_get_camera_state_fn get_camera_state;
     jetkvm_get_microphone_state_fn get_microphone_state;

@@ -1,4 +1,5 @@
 """Decode the emitted firmware bytes and check the advertised mode contract."""
+import hashlib
 import re
 import unittest
 from tools.edid.generate_presets import OUTPUT, render
@@ -8,10 +9,18 @@ class PresetTests(unittest.TestCase):
         text = OUTPUT.read_text()
         self.assertEqual(text, render())
         arrays = re.findall(r's_edid_(\w+)\[256\] = \{(.*?)\};', text, re.S)
-        self.assertEqual([name for name, _ in arrays], ['default', 'dell_d2721h'])
+        displays = {'default': 'JetKVM v1', 'dell_d2721h': 'DELL D2721H',
+                    'bios_720p': 'JetKVM 720p', 'bios_svga': 'JetKVM SVGA'}
+        legacy = {
+            'default': 'bef7ef83877417b0768bbf86455841f506f89f83fbe4663e83d389a11ad82f5f',
+            'dell_d2721h': '48c3c045caaa62fb081aa60f7c411693ee013d9c5314b11dd2c7de191d4c74d5',
+        }
+        self.assertEqual([name for name, _ in arrays], list(displays))
         for name, body in arrays:
             data = bytes(int(x, 16) for x in re.findall(r'0x([0-9a-f]{2})', body))
             self.assertEqual(len(data), 256)
+            if name in legacy:
+                self.assertEqual(hashlib.sha256(data).hexdigest(), legacy[name])
             # Manufacturer ID: three 5-bit letters, big-endian. "CID" is the
             # ID reserved for a company without a PNP ID of its own.
             self.assertEqual(data[8:10].hex(), '10ac' if name == 'dell_d2721h' else '0d24')
@@ -22,7 +31,7 @@ class PresetTests(unittest.TestCase):
             # Monitor name: the 0xfc display descriptor, ended by 0x0a.
             names = [data[i+5:i+18].split(b'\n')[0].decode()
                      for i in range(54, 126, 18) if data[i:i+5] == bytes([0, 0, 0, 0xfc, 0])]
-            self.assertEqual(names, ['DELL D2721H' if name == 'dell_d2721h' else 'JetKVM v1'])
+            self.assertEqual(names, [displays[name]])
             if name != 'dell_d2721h':
                 # OS Services on the host finds the KVM's display by this prefix.
                 self.assertTrue(names[0].startswith('JetKVM'))
@@ -53,12 +62,13 @@ class PresetTests(unittest.TestCase):
                 self.assertLessEqual(pos + 1 + size, ext[2])
                 block = ext[pos+1:pos+1+size]
                 if tag == 2:
-                    vics.extend(x & 127 for x in block)
+                    vics.extend(block)
                 if tag == 7 and block[:1] == b'\x21':
                     products.append(block[1:])
                 pos += size + 1
             self.assertEqual(pos, ext[2])
-            self.assertEqual(vics, [34, 62, 4, 1])  # 1080p30, 720p30, 720p60, 640x480p60
+            self.assertEqual(vics, [34, 62, 4, 1] if name in legacy else
+                             [4, 1] if name == 'bios_720p' else [1])
             # Product Information Data Block: OUI 30-52-53 (most significant
             # byte first) and version 0, without a product name.
             self.assertEqual(products, [] if name == 'dell_d2721h'
@@ -77,9 +87,22 @@ class PresetTests(unittest.TestCase):
                 h, vb = d[5] + ((d[7] & 240) << 4), d[6] + ((d[7] & 15) << 8)
                 fps = clock / ((w + hb) * (h + vb))
                 self.assertGreater(fps, 29.5)
-                self.assertLessEqual(fps, 60 if (w, h) == (1280, 720) else 30)
+                if name in legacy:
+                    self.assertLessEqual(fps, 60 if (w, h) == (1280, 720) else 30)
+                else:
+                    self.assertAlmostEqual(fps, 60, delta=0.4)
+                    self.assertEqual((w, h, w+hb, h+vb, clock, d[17]),
+                                     (1280, 720, 1650, 750, 74250000, 0x1e)
+                                     if name == 'bios_720p' else
+                                     (800, 600, 1056, 628, 40000000, 0x1e))
                 self.assertFalse(d[17] & 128)  # no interlaced modes
                 modes.append((w, h))
+            if name not in legacy:
+                self.assertEqual(len(modes), 1)
+                self.assertEqual(data[90:98], bytes([0, 0, 0, 0xfd, 0, 59, 61, 31]))
+                self.assertEqual(data[98:100], bytes([45, 8] if name == 'bios_720p' else [38, 4]))
+                self.assertFalse(any(ext[ext[2]:127]))
+                continue
             self.assertEqual(modes[0], (1920,1080))
             self.assertEqual(set(modes[1:]), {(1024,768), (1280,800), (1280,1024),
                                               (1440,900), (1680,1050)})

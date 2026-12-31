@@ -149,7 +149,7 @@ static void test_core_validation_and_migration(void)
     }
     const char *invalid[] = {
         "", "e", "-en", "en-", "en--US", "en_US", "en US",
-        "en/US", "0123456789abcdef", "\x01" "en-US",
+        "en/US", "0123456789abcdef", ("\x01" "en-US"),
     };
     for (size_t i = 0U; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
         assert(!jetkvm_settings_keyboard_layout_valid(invalid[i]));
@@ -199,7 +199,7 @@ static void test_core_validation_and_migration(void)
                &settings, JETKVM_VIDEO_EDID_PRESET_DELL_D2721H) == ESP_OK);
     assert(settings.video_edid_preset == JETKVM_VIDEO_EDID_PRESET_DELL_D2721H);
     assert(jetkvm_settings_assign_video_edid_preset(
-               &settings, (jetkvm_video_edid_preset_t)2) ==
+               &settings, (jetkvm_video_edid_preset_t)4) ==
            ESP_ERR_INVALID_ARG);
     assert(settings.video_edid_preset == JETKVM_VIDEO_EDID_PRESET_DELL_D2721H);
     assert(jetkvm_settings_assign_host_display_idle(
@@ -236,6 +236,62 @@ static void test_core_validation_and_migration(void)
     assert(jetkvm_settings_validate(&settings));
     settings.keyboard_target_system = JETKVM_KEYBOARD_TARGET_SYSTEM_COUNT;
     assert(!jetkvm_settings_validate(&settings));
+}
+
+static void test_bios_presets(const jetkvm_settings_t *original)
+{
+    const char *codecs[] = {"auto", "h264"};
+    const jetkvm_video_edid_preset_t bios[] = {
+        JETKVM_VIDEO_EDID_PRESET_BIOS_720P,
+        JETKVM_VIDEO_EDID_PRESET_BIOS_SVGA,
+    };
+    for (size_t i = 0; i < 2; i++) {
+        jetkvm_settings_t saved = *original;
+        assert(jetkvm_settings_assign_video_codec_preference(
+                   &saved, codecs[i]) == ESP_OK);
+        for (size_t j = 0; j < 2; j++) {
+            assert(jetkvm_settings_assign_video_edid_preset(
+                       &saved, bios[j]) == ESP_OK);
+            assert(jetkvm_settings_save(&saved) == ESP_OK);
+            test_record_t wire;
+            assert(mock_nvs_committed_size() == sizeof(wire));
+            memcpy(&wire, mock_nvs_committed_data(), sizeof(wire));
+            assert(wire.schema_version == 8U);
+            assert(wire.video_edid_preset == 0U);
+            assert(!strcmp(wire.video_codec_preference, codecs[i]));
+            assert(wire.crc32 == crc32(&wire, offsetof(test_record_t, crc32)));
+            jetkvm_settings_t loaded;
+            assert(jetkvm_settings_load(&loaded, NULL) == ESP_OK);
+            assert(!memcmp(&loaded, &saved, sizeof(saved)));
+            mock_nvs_fail_next_commit();
+            assert(jetkvm_settings_save(original) == ESP_FAIL);
+            assert(jetkvm_settings_load(&loaded, NULL) == ESP_OK);
+            assert(!memcmp(&loaded, &saved, sizeof(saved)));
+
+            for (size_t k = 5; k < 8; k++) {
+                test_record_t bad = wire;
+                bad.video_codec_preference[k] = '?';
+                bad.crc32 = crc32(&bad, offsetof(test_record_t, crc32));
+                mock_nvs_replace_committed(&bad, sizeof(bad));
+                assert(jetkvm_settings_load(&loaded, NULL) == ESP_OK);
+                assert(loaded.video_edid_preset == JETKVM_VIDEO_EDID_PRESET_DEFAULT);
+                loaded.video_edid_preset = bios[j];
+                assert(!memcmp(&loaded, &saved, sizeof(saved)));
+            }
+            for (uint32_t legacy = 0; legacy <= 1; legacy++) {
+                assert(jetkvm_settings_save(&saved) == ESP_OK);
+                jetkvm_settings_t restored = saved;
+                restored.video_edid_preset = legacy;
+                assert(jetkvm_settings_save(&restored) == ESP_OK);
+                memcpy(&wire, mock_nvs_committed_data(), sizeof(wire));
+                assert(wire.video_edid_preset == legacy);
+                assert(!memcmp(wire.video_codec_preference,
+                               restored.video_codec_preference, 8));
+                assert(jetkvm_settings_load(&loaded, NULL) == ESP_OK);
+                assert(!memcmp(&loaded, &restored, sizeof(restored)));
+            }
+        }
+    }
 }
 
 static void test_nvs_records(void)
@@ -277,6 +333,14 @@ static void test_nvs_records(void)
     assert(loaded.video_sleep_after_seconds == 90);
     assert(loaded.keyboard_target_system == 1U);
     assert(loaded.video_force_1080p60 == 1U);
+
+    test_bios_presets(&settings);
+    test_record_t truncated = raw_record("de-DE");
+    memcpy(truncated.video_codec_preference, "autoX", 5);
+    truncated.crc32 = crc32(&truncated, offsetof(test_record_t, crc32));
+    mock_nvs_replace_committed(&truncated, sizeof(truncated));
+    assert(jetkvm_settings_load(&loaded, NULL) == ESP_ERR_INVALID_STATE);
+    assert_default(&loaded);
 
     test_record_v7_t v7 = {
         .magic = TEST_RECORD_MAGIC,
@@ -379,6 +443,12 @@ static void test_nvs_records(void)
     assert(loaded.video_sleep_after_seconds ==
            JETKVM_DEFAULT_VIDEO_SLEEP_AFTER_SECONDS);
 
+    v5.video_edid_preset = JETKVM_VIDEO_EDID_PRESET_BIOS_720P;
+    v5.crc32 = crc32(&v5, offsetof(test_record_v5_t, crc32));
+    mock_nvs_replace_committed(&v5, sizeof(v5));
+    assert(jetkvm_settings_load(&loaded, NULL) == ESP_ERR_INVALID_STATE);
+    assert_default(&loaded);
+
     test_record_v4_t v4 = {
         .magic = TEST_RECORD_MAGIC,
         .schema_version = 4U,
@@ -398,6 +468,12 @@ static void test_nvs_records(void)
     assert(loaded.host_display_idle_enabled == 0U);
     assert(loaded.video_sleep_after_seconds ==
            JETKVM_DEFAULT_VIDEO_SLEEP_AFTER_SECONDS);
+
+    v4.video_edid_preset = JETKVM_VIDEO_EDID_PRESET_BIOS_720P;
+    v4.crc32 = crc32(&v4, offsetof(test_record_v4_t, crc32));
+    mock_nvs_replace_committed(&v4, sizeof(v4));
+    assert(jetkvm_settings_load(&loaded, NULL) == ESP_ERR_INVALID_STATE);
+    assert_default(&loaded);
 
     test_record_v3_t v3 = {
         .magic = TEST_RECORD_MAGIC,
@@ -591,7 +667,7 @@ static void test_runtime_corruption_fallback_and_transaction(void)
     assert(jetkvm_settings_get_video_edid_preset(&edid_preset) == ESP_OK);
     assert(edid_preset == JETKVM_VIDEO_EDID_PRESET_DELL_D2721H);
     assert(jetkvm_settings_set_video_edid_preset(
-               (jetkvm_video_edid_preset_t)2) == ESP_ERR_INVALID_ARG);
+               (jetkvm_video_edid_preset_t)4) == ESP_ERR_INVALID_ARG);
 
     bool host_display_idle = true;
     assert(jetkvm_settings_get_host_display_idle(&host_display_idle) == ESP_OK);

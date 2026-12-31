@@ -7,6 +7,7 @@
 /* WebRTC DataChannel, JSON-RPC, and HIDRPC control plane. */
 #include "webrtc_data_channels_internal.h"
 #include "rpc_worker.h"
+#include "boot_diagnostics.h"
 
 #include <inttypes.h>
 #include <limits.h>
@@ -783,6 +784,7 @@ static void rpc_context_build(transport_ctx_t *ctx,
             jetkvm_hid_input_get_keyboard_led_state,
         .get_key_down_state = jetkvm_hid_input_get_key_down_state,
         .get_usb_state = jetkvm_hid_input_get_usb_state,
+        .get_boot_diagnostics = webrtc_boot_diagnostics,
         .usb_configuration = {
             .get = rpc_get_usb_configuration,
         },

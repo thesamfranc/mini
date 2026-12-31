@@ -520,16 +520,28 @@
  #include "nbl_relay.h"
  #include "netbird_lite.h"
  #include "nbl_relaymsg.h"
-@@ -18,7 +19,7 @@
+@@ -18,7 +19,8 @@
  #include "freertos/queue.h"
  #include "freertos/semphr.h"
  #include "freertos/task.h"
 -#include "mbedtls/sha1.h"
++#include "esp_attr.h"
 +#include "psa/crypto.h"
  #include "sdkconfig.h"
  #if CONFIG_VFS_SUPPORT_SELECT /* not available with CONFIG_LWIP_USE_ONLY_LWIP_SELECT */
  #include "esp_vfs_eventfd.h"
-@@ -203,7 +204,9 @@
+@@ -73,8 +75,8 @@
+ } R = {.efd = -1, .fd = -1};
+
+-static uint8_t msg_buf[MAX_MSG + 32]; /* reassembled message */
++static EXT_RAM_BSS_ATTR uint8_t msg_buf[MAX_MSG + 32]; /* reassembled message */
+ static size_t msg_len;
+ static nbl_ws_t ws;
+-static uint8_t tx_frame[WS_HDR_MAX + MAX_MSG]; /* only the relay task sends */
++static EXT_RAM_BSS_ATTR uint8_t tx_frame[WS_HDR_MAX + MAX_MSG]; /* only the relay task sends */
+
+ /* ---------------- Raw I/O ---------------- */
+@@ -203,7 +205,9 @@
      char cat[80];
      snprintf(cat, sizeof(cat), "%s258EAFA5-E914-47DA-95CA-C5AB0DC85B11", key);
      uint8_t sha[20];
@@ -540,7 +552,7 @@
      char accept[40];
      nbl_b64_enc(sha, sizeof(sha), accept, sizeof(accept));
 
-@@ -283,7 +286,7 @@
+@@ -283,7 +287,7 @@
          goto out;
      }
      uint8_t peer_id[NBL_RELAY_ID_LEN];

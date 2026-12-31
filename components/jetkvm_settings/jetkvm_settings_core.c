@@ -91,12 +91,18 @@ esp_err_t jetkvm_settings_assign_host_display_idle(
     return ESP_OK;
 }
 
+static bool edid_preset_valid(uint32_t preset)
+{
+    return preset == JETKVM_VIDEO_EDID_PRESET_DEFAULT ||
+           preset == JETKVM_VIDEO_EDID_PRESET_DELL_D2721H ||
+           preset == JETKVM_VIDEO_EDID_PRESET_BIOS_720P ||
+           preset == JETKVM_VIDEO_EDID_PRESET_BIOS_SVGA;
+}
+
 esp_err_t jetkvm_settings_assign_video_edid_preset(
     jetkvm_settings_t *settings, jetkvm_video_edid_preset_t preset)
 {
-    if (!settings ||
-        (preset != JETKVM_VIDEO_EDID_PRESET_DEFAULT &&
-         preset != JETKVM_VIDEO_EDID_PRESET_DELL_D2721H)) {
+    if (!settings || !edid_preset_valid(preset)) {
         return ESP_ERR_INVALID_ARG;
     }
     settings->video_edid_preset = (uint32_t)preset;
@@ -198,10 +204,7 @@ bool jetkvm_settings_validate(const jetkvm_settings_t *settings)
                settings->video_quality_permille) &&
            (strcmp(settings->video_codec_preference, "auto") == 0 ||
             strcmp(settings->video_codec_preference, "h264") == 0) &&
-           (settings->video_edid_preset ==
-                JETKVM_VIDEO_EDID_PRESET_DEFAULT ||
-            settings->video_edid_preset ==
-                JETKVM_VIDEO_EDID_PRESET_DELL_D2721H) &&
+           edid_preset_valid(settings->video_edid_preset) &&
            settings->host_display_idle_enabled <= 1U &&
            settings->video_sleep_after_seconds >= -1 &&
            settings->keyboard_target_system <

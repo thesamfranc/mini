@@ -3101,8 +3101,28 @@ static void test_method_names_and_key_usages(void)
     assert(!jetkvm_control_keyboard_key_usage(NULL, &usage));
 }
 
+static bool boot_sample(cJSON *result)
+{
+    return cJSON_AddNumberToObject(result, "generation", 11) != NULL;
+}
+
+static void test_boot_diagnostics(void)
+{
+    jetkvm_control_context_t context = {0};
+    const char *request = "{\"jsonrpc\":\"2.0\",\"method\":\"getBootDiagnostics\",\"id\":1}";
+    expect_rpc_context(&context, request,
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32603,\"message\":\"Internal error\",\"data\":\"Boot diagnostics unavailable\"}}");
+    context.get_boot_diagnostics = boot_sample;
+    expect_rpc_context(&context, request,
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"generation\":11}}");
+    expect_rpc_context(&context,
+        "{\"jsonrpc\":\"2.0\",\"method\":\"getBootDiagnostics\",\"params\":{\"reset\":true},\"id\":2}",
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32602,\"message\":\"Invalid params\",\"data\":\"method does not accept parameters\"}}");
+}
+
 int main(void)
 {
+    test_boot_diagnostics();
     test_api_access_rpc();
     test_method_names_and_key_usages();
     test_os_services();

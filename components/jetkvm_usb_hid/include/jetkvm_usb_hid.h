@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "jetkvm_msc_diagnostics.h"
 
 #ifdef __cplusplus
 extern "C" {

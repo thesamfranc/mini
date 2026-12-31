@@ -50,3 +50,11 @@ Windows makes a drive of the second unit only for a device with a USB serial num
 The drive reports each medium change once with UNIT ATTENTION 28h, and the host reads the capacity again. Linux sends `TEST UNIT READY` to a CD-ROM drive only when the drive is opened; its poll sends `GET EVENT STATUS NOTIFICATION`, which the CD-ROM drive answers with the same UNIT ATTENTION once per change. Each mount and unmount advances the medium generation in `jetkvm_virtual_media`. Until the host has seen the current generation, `READ(10)`, `WRITE(10)` and `READ CAPACITY` fail, so a command meant for a previous image never touches the new one.
 
 Writable media advertise a write cache through the Caching mode page. The host then sends `SYNCHRONIZE CACHE` at fsync and eject, which succeeds only after the image syncs. MSC telemetry appears in `/webrtc/stats` under `usbHid` (`mscWrite`, `mediaWrite`, `mediaRead`).
+
+### Boot diagnostics
+
+`jetkvm_usb_hid_get_msc_diagnostics()` snapshots the current medium generation under the USB state lock. Compare samples with the same generation and LUN block sizes. A new generation or a driver restart that swaps the LUNs clears the per-LUN counters. Bus resets count for the whole generation and exclude unplug events.
+
+`host_medium` indicates which LUN accepts reads of the current medium. The driver can select it before the first host request. READ and WRITE observations start at each endpoint fragment. Other opcodes come from SCSI completion. Polls update command age while the last read's age, LBA, byte offset and fragment length remain available. Read bytes measure completed backing reads. The last driver-assigned sense and last read failure are retained independently. A FatFs result of zero can accompany an error outside FatFs.
+
+Run `python3 -B components/jetkvm_usb_hid/tests/test_msc_boot.py` from the repository root. The test replays both LUN orders, medium changes, timeout recovery and large-offset reads through the callbacks and storage code. It models FatFs with a position-coded byte stream and schedules prefetch work deterministically. Physical bus timing, DMA, card contents and concurrent network load require separate evidence.

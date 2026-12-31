@@ -173,6 +173,9 @@ static void test_method_roles(void)
     assert(!refused(JETKVM_API_ROLE_VIEW, "getVideoState", &error));
     assert(refused(JETKVM_API_ROLE_VIEW, "getCloudState", &error));
     assert(refused(JETKVM_API_ROLE_CONTROL, "getCloudState", &error));
+    assert(refused(JETKVM_API_ROLE_VIEW, "getBootDiagnostics", &error));
+    assert(refused(JETKVM_API_ROLE_CONTROL, "getBootDiagnostics", &error));
+    assert(!refused(JETKVM_API_ROLE_ADMIN, "getBootDiagnostics", &error));
     assert(!refused(JETKVM_API_ROLE_ADMIN, "getCloudState", &error));
     assert(refused(JETKVM_API_ROLE_NONE, "getCloudState", &error));
     assert(refused(JETKVM_API_ROLE_CONTROL, "setCloudUrl", &error));

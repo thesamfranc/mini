@@ -33,7 +33,7 @@ program = '\n'.join(['#include <assert.h>', '#include <stdbool.h>', '#include <s
                      '#include <stddef.h>', *macros, *types, logic]) + r'''
 static bool admit(jetkvm_memory_policy_snapshot_t *m,
                   jetkvm_memory_policy_request_t *r) {
-    return request_fits(m, r, 0, 0, 0, 0, 0, 0, 0);
+    return request_fits(m, r, 0, 0, 0, 0, 0, 0, 0, NULL);
 }
 int main(void) {
     /* Measured after 1080/720/4:3/16:10 switching: enough free PSRAM and

@@ -33,9 +33,10 @@ _Static_assert(sizeof(s_edid_default) == 256,
 _Static_assert(sizeof(s_edid_dell_d2721h) == 256,
                "the DELL D2721H EDID must contain two blocks");
 
-/* Both presets list every mode the Mini captures, with 1920x1080p30
- * preferred; the host picks its resolution. DELL D2721H carries that
- * monitor's identity for hosts that expect a known display. */
+_Static_assert(sizeof(s_edid_bios_720p) == 256 && sizeof(s_edid_bios_svga) == 256,
+               "the BIOS EDIDs must contain two blocks");
+
+/* Keep the default first: the web UI restores index zero. */
 static const p4_edid_descriptor_t s_edid_presets[] = {
     {
         .preset = JETKVM_VIDEO_EDID_PRESET_DEFAULT,
@@ -48,6 +49,18 @@ static const p4_edid_descriptor_t s_edid_presets[] = {
         .bytes = s_edid_dell_d2721h,
         .size = sizeof(s_edid_dell_d2721h),
         .label = "DELL D2721H, 1920x1080",
+    },
+    {
+        .preset = JETKVM_VIDEO_EDID_PRESET_BIOS_720P,
+        .bytes = s_edid_bios_720p,
+        .size = sizeof(s_edid_bios_720p),
+        .label = "JetKVM BIOS 1280x720 60 Hz",
+    },
+    {
+        .preset = JETKVM_VIDEO_EDID_PRESET_BIOS_SVGA,
+        .bytes = s_edid_bios_svga,
+        .size = sizeof(s_edid_bios_svga),
+        .label = "JetKVM BIOS 800x600 60 Hz",
     },
 };
 

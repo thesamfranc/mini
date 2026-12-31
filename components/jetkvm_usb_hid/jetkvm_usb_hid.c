@@ -592,6 +592,10 @@ static portMUX_TYPE s_state_lock = portMUX_INITIALIZER_UNLOCKED;
  * also when a read worker that is late stores one. Under s_state_lock. */
 static uint32_t s_msc_block_count;
 static uint32_t s_msc_block_count_generation;
+static jetkvm_msc_diagnostics_t s_msc_diag;
+static int64_t s_msc_seen_us[2], s_msc_read_us[2];
+static uint32_t s_msc_reset_generation;
+static uint32_t s_msc_bus_resets;
 static bool s_msc_read_command_active;
 static bool s_msc_read_command_success;
 static bool s_msc_expected_lba_valid;
@@ -650,6 +654,19 @@ static void record_msc_read_timing_reset_locked(void)
     s_ctx.state.msc_read_timing_resets++;
 }
 
+static void msc_bus_event_locked(uint32_t event_id)
+{
+    record_msc_read_timing_reset_locked();
+    if (event_id == DCD_EVENT_BUS_RESET) {
+        const uint32_t generation = jetkvm_virtual_media_medium_generation();
+        if (s_msc_reset_generation != generation) {
+            s_msc_reset_generation = generation;
+            s_msc_bus_resets = 0U;
+        }
+        s_msc_bus_resets++;
+    }
+}
+
 /* Reset the private tracker as soon as the target bus resets or unplugs. The
  * hook runs immediately after the DCD event is queued and may therefore
  * execute in ISR context. Do not reset on every EP0 setup: composite HID
@@ -663,11 +680,11 @@ void tud_event_hook_cb(uint8_t rhport, uint32_t event_id, bool in_isr)
     }
     if (in_isr) {
         portENTER_CRITICAL_ISR(&s_state_lock);
-        record_msc_read_timing_reset_locked();
+        msc_bus_event_locked(event_id);
         portEXIT_CRITICAL_ISR(&s_state_lock);
     } else {
         portENTER_CRITICAL(&s_state_lock);
-        record_msc_read_timing_reset_locked();
+        msc_bus_event_locked(event_id);
         portEXIT_CRITICAL(&s_state_lock);
     }
 }
@@ -1814,6 +1831,77 @@ static uint16_t msc_drive_block_size(uint8_t lun)
     return lun == s_msc_cdrom_lun ? 2048U : JETKVM_VIRTUAL_MEDIA_BLOCK_SIZE;
 }
 
+/* s_state_lock only. The atomic generation stays readable when an SD
+ * transaction holds the media mutex. A fresh enumeration can swap LUNs. */
+static void msc_diag_sync_locked(void)
+{
+    const uint32_t generation = jetkvm_virtual_media_medium_generation();
+    if (s_msc_diag.generation != generation ||
+        s_msc_diag.lun[0].block_size != msc_drive_block_size(0U)) {
+        memset(&s_msc_diag, 0, sizeof(s_msc_diag));
+        memset(s_msc_seen_us, 0, sizeof(s_msc_seen_us));
+        memset(s_msc_read_us, 0, sizeof(s_msc_read_us));
+        s_msc_diag.generation = generation;
+        for (uint8_t i = 0; i < MSC_LUN_COUNT; i++) {
+            s_msc_diag.lun[i].block_size = msc_drive_block_size(i);
+        }
+    }
+}
+
+static uint32_t msc_age_ms(int64_t now, int64_t seen)
+{
+    if (seen == 0) {
+        return UINT32_MAX;
+    }
+    const int64_t age = (now - seen) / 1000;
+    return age >= UINT32_MAX ? UINT32_MAX - 1U : (uint32_t)age;
+}
+
+void jetkvm_usb_hid_get_msc_diagnostics(jetkvm_msc_diagnostics_t *out)
+{
+    int64_t seen[MSC_LUN_COUNT], read[MSC_LUN_COUNT];
+    portENTER_CRITICAL(&s_state_lock);
+    msc_diag_sync_locked();
+    *out = s_msc_diag;
+    if (s_msc_reset_generation == out->generation) {
+        out->bus_resets = s_msc_bus_resets;
+    }
+    for (uint8_t i = 0; i < MSC_LUN_COUNT; i++) {
+        out->lun[i].host_medium = out->generation != 0U &&
+            __atomic_load_n(&s_msc_host_generation[i], __ATOMIC_ACQUIRE) == out->generation;
+    }
+    memcpy(seen, s_msc_seen_us, sizeof(seen));
+    memcpy(read, s_msc_read_us, sizeof(read));
+    portEXIT_CRITICAL(&s_state_lock);
+    const int64_t now = esp_timer_get_time();
+    for (uint8_t i = 0; i < MSC_LUN_COUNT; i++) {
+        out->lun[i].age_ms = msc_age_ms(now, seen[i]);
+        out->lun[i].read_age_ms = msc_age_ms(now, read[i]);
+    }
+}
+
+static void msc_observe_locked(uint8_t lun, uint8_t opcode, int64_t started_us)
+{
+    msc_diag_sync_locked();
+    if (lun < MSC_LUN_COUNT) {
+        s_msc_seen_us[lun] = started_us;
+        s_msc_diag.lun[lun].opcode = opcode;
+    }
+}
+
+static void msc_set_sense(uint8_t lun, uint8_t key, uint8_t asc, uint8_t ascq)
+{
+    if (lun < MSC_LUN_COUNT) {
+        portENTER_CRITICAL(&s_state_lock);
+        msc_diag_sync_locked();
+        s_msc_diag.lun[lun].sense_key = key;
+        s_msc_diag.lun[lun].asc = asc;
+        s_msc_diag.lun[lun].ascq = ascq;
+        portEXIT_CRITICAL(&s_state_lock);
+    }
+    tud_msc_set_sense(lun, key, asc, ascq);
+}
+
 /* The generation of the medium in the drive when the host has been told of
  * it, else 0. Takes no lock: READ(10) asks for every endpoint fragment. */
 static uint32_t msc_host_medium(uint8_t lun)
@@ -1871,7 +1959,7 @@ static bool s_msc_started[MSC_LUN_COUNT];
 bool tud_msc_test_unit_ready_cb(uint8_t lun)
 {
     if (lun >= MSC_LUN_COUNT) {
-        tud_msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x25U, 0x00U);
+        msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x25U, 0x00U);
         return false;
     }
     const uint32_t generation = msc_drive_generation(lun);
@@ -1883,7 +1971,7 @@ bool tud_msc_test_unit_ready_cb(uint8_t lun)
                          __ATOMIC_RELEASE);
     }
     if (!ready) {
-        tud_msc_set_sense(lun, SCSI_SENSE_NOT_READY, 0x3aU, 0x00U);
+        msc_set_sense(lun, SCSI_SENSE_NOT_READY, 0x3aU, 0x00U);
         return false;
     }
     if (changed || s_msc_started[lun]) {
@@ -1891,7 +1979,7 @@ bool tud_msc_test_unit_ready_cb(uint8_t lun)
          * and drop what it kept of the previous medium, as after a card
          * swap. */
         s_msc_started[lun] = false;
-        tud_msc_set_sense(lun, SCSI_SENSE_UNIT_ATTENTION, 0x28U, 0x00U);
+        msc_set_sense(lun, SCSI_SENSE_UNIT_ATTENTION, 0x28U, 0x00U);
         return false;
     }
     return true;
@@ -1953,7 +2041,7 @@ bool tud_msc_start_stop_cb(uint8_t lun, uint8_t power_condition,
             error = ESP_OK;
         }
         if (error != ESP_OK) {
-            tud_msc_set_sense(lun, SCSI_SENSE_MEDIUM_ERROR, 0x0cU, 0x00U);
+            msc_set_sense(lun, SCSI_SENSE_MEDIUM_ERROR, 0x0cU, 0x00U);
             return false;
         }
     }
@@ -1974,7 +2062,7 @@ bool tud_msc_prevent_allow_medium_removal_cb(uint8_t lun,
     if (lun < MSC_LUN_COUNT && prohibit_removal == 0U) {
         return true;
     }
-    tud_msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x24U, 0x00U);
+    msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x24U, 0x00U);
     return false;
 }
 
@@ -1983,6 +2071,14 @@ static int32_t msc_read(uint8_t lun, uint32_t lba, uint32_t offset,
 {
     int64_t started_us = esp_timer_get_time();
     portENTER_CRITICAL(&s_state_lock);
+    msc_observe_locked(lun, 0x28U, started_us);
+    const uint32_t observed_generation = s_msc_diag.generation;
+    if (lun < MSC_LUN_COUNT) {
+        s_msc_read_us[lun] = started_us;
+        s_msc_diag.lun[lun].lba = lba;
+        s_msc_diag.lun[lun].offset = offset;
+        s_msc_diag.lun[lun].length = buffer_size;
+    }
     if (!s_msc_read_command_active) {
         if (s_msc_expected_lba_valid && lba == s_msc_expected_lba &&
             s_msc_last_command_complete_us > 0 &&
@@ -2026,14 +2122,32 @@ static int32_t msc_read(uint8_t lun, uint32_t lba, uint32_t offset,
     /* The read worker can run this, so it sets no sense data: TinyUSB
      * reports every failed READ(10) as medium not present. The read fails
      * when the medium is no longer the one the host has been told of. */
-    bool success = generation != 0U && block_count != 0U &&
-                   lba < block_count &&
-                   jetkvm_virtual_media_read(
-                       generation, (uint64_t)lba * block_size + offset,
-                       buffer, buffer_size) == ESP_OK;
+    uint8_t fat_error = 0U;
+    esp_err_t error = ESP_ERR_INVALID_STATE;
+    if (generation != 0U && block_count != 0U) {
+        error = lba < block_count ?
+            jetkvm_virtual_media_read(generation, (uint64_t)lba * block_size + offset,
+                                       buffer, buffer_size, &fat_error) :
+            ESP_ERR_INVALID_ARG;
+    }
+    const bool success = error == ESP_OK;
     int64_t finished_us = esp_timer_get_time();
     uint32_t elapsed_us = (uint32_t)(finished_us - started_us);
     portENTER_CRITICAL(&s_state_lock);
+    if (lun < MSC_LUN_COUNT && observed_generation == s_msc_diag.generation) {
+        jetkvm_msc_lun_diagnostics_t *d = &s_msc_diag.lun[lun];
+        d->read_calls++;
+        if (success) {
+            d->read_bytes += buffer_size;
+        } else {
+            d->read_errors++;
+            d->read_error = error;
+            d->fat_result = fat_error;
+        }
+        if (elapsed_us > d->max_read_us) {
+            d->max_read_us = elapsed_us;
+        }
+    }
     s_ctx.state.msc_read_calls++;
     if (success) {
         s_ctx.state.msc_read_bytes += buffer_size;
@@ -2256,11 +2370,12 @@ void tud_msc_write10_complete_cb(uint8_t lun)
 void tud_msc_scsi_complete_cb(uint8_t lun,
                               const uint8_t scsi_command[16])
 {
-    (void)scsi_command;
-    if (lun >= MSC_LUN_COUNT) {
+    if (lun >= MSC_LUN_COUNT || scsi_command == NULL) {
         return;
     }
+    const int64_t now = esp_timer_get_time();
     portENTER_CRITICAL(&s_state_lock);
+    msc_observe_locked(lun, scsi_command[0], now);
     s_ctx.state.msc_read_non_read_commands++;
     /* BOT is serial, so a non-READ completion while a READ is still active
      * proves that reset/error recovery interrupted the READ. In the normal
@@ -2278,6 +2393,7 @@ int32_t tud_msc_write10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
 {
     int64_t started_us = esp_timer_get_time();
     portENTER_CRITICAL(&s_state_lock);
+    msc_observe_locked(lun, 0x2aU, started_us);
     if (!s_msc_write_command_active) {
         s_msc_write_command_active = true;
         s_msc_write_command_started_us = started_us;
@@ -2299,17 +2415,17 @@ int32_t tud_msc_write10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
 
     bool success = false;
     if (!tud_msc_is_writable_cb(lun)) {
-        tud_msc_set_sense(lun, SCSI_SENSE_DATA_PROTECT, 0x27U, 0x00U);
+        msc_set_sense(lun, SCSI_SENSE_DATA_PROTECT, 0x27U, 0x00U);
     } else {
         uint64_t capacity_bytes = (uint64_t)block_count * block_size;
         uint64_t byte_offset = (uint64_t)lba * block_size + offset;
         if (block_count == 0U || block_size == 0U || lba >= block_count ||
             byte_offset > capacity_bytes ||
             buffer_size > capacity_bytes - byte_offset) {
-            tud_msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x21U, 0x00U);
+            msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x21U, 0x00U);
         } else if (jetkvm_virtual_media_write(generation, byte_offset, buffer,
                                                buffer_size) != ESP_OK) {
-            tud_msc_set_sense(lun, SCSI_SENSE_MEDIUM_ERROR, 0x0cU, 0x00U);
+            msc_set_sense(lun, SCSI_SENSE_MEDIUM_ERROR, 0x0cU, 0x00U);
         } else {
             success = true;
         }
@@ -2379,7 +2495,7 @@ int32_t tud_msc_scsi_cb(uint8_t lun, const uint8_t scsi_command[16],
             if (error == ESP_OK) {
                 return 0;
             }
-            tud_msc_set_sense(lun, SCSI_SENSE_MEDIUM_ERROR, 0x0cU, 0x00U);
+            msc_set_sense(lun, SCSI_SENSE_MEDIUM_ERROR, 0x0cU, 0x00U);
             return -1;
         }
         /* Linux sends TEST UNIT READY to a CD-ROM drive only when the drive
@@ -2392,8 +2508,7 @@ int32_t tud_msc_scsi_cb(uint8_t lun, const uint8_t scsi_command[16],
             msc_host_asked(lun, generation);
             if (generation != s_msc_event_generation) {
                 s_msc_event_generation = generation;
-                tud_msc_set_sense(lun, SCSI_SENSE_UNIT_ATTENTION, 0x28U,
-                                  0x00U);
+                msc_set_sense(lun, SCSI_SENSE_UNIT_ATTENTION, 0x28U, 0x00U);
                 return -1;
             }
         }
@@ -2405,19 +2520,18 @@ int32_t tud_msc_scsi_cb(uint8_t lun, const uint8_t scsi_command[16],
             uint16_t block_size = 0U;
             tud_msc_capacity_cb(lun, &block_count, &block_size);
             if (block_count == 0U) {
-                tud_msc_set_sense(lun, SCSI_SENSE_NOT_READY, 0x3aU, 0x00U);
+                msc_set_sense(lun, SCSI_SENSE_NOT_READY, 0x3aU, 0x00U);
                 return -1;
             }
             int32_t length = jetkvm_cdrom_read_toc(scsi_command, block_count,
                                                    buffer, buffer_size);
             if (length < 0) {
-                tud_msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x24U,
-                                  0x00U);
+                msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x24U, 0x00U);
             }
             return length;
         }
     }
-    tud_msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x20U, 0x00U);
+    msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x20U, 0x00U);
     return -1;
 }
 
@@ -2621,10 +2735,15 @@ static void msc_drive_start(void)
     const uint32_t generation = jetkvm_virtual_media_medium_generation();
     jetkvm_virtual_media_medium_t medium = {0};
     (void)jetkvm_virtual_media_get_medium(&medium);
+    portENTER_CRITICAL(&s_state_lock);
     s_msc_cdrom_lun =
         medium.image_mounted && medium.mode == JETKVM_VIRTUAL_MEDIA_MODE_DISK ?
             1U : 0U;
-    portENTER_CRITICAL(&s_state_lock);
+    /* A snapshot must never associate the previous drive's medium with
+     * the new block size. Republish after the unlocked medium lookup. */
+    for (uint8_t lun = 0U; lun < MSC_LUN_COUNT; ++lun) {
+        __atomic_store_n(&s_msc_host_generation[lun], 0U, __ATOMIC_RELEASE);
+    }
     msc_forget_host_asks_locked();
     portEXIT_CRITICAL(&s_state_lock);
     s_msc_drive_found = medium.image_mounted ? medium.medium_generation : 0U;
