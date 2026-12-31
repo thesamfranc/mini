@@ -28,7 +28,7 @@ const errorText = (resp: JsonRpcResponse) =>
       : resp.error.message
     : "";
 
-export default function TailscaleCard() {
+export default function TailscaleCard({ vpnSelector = false }: { vpnSelector?: boolean }) {
   const { send } = useJsonRpc();
 
   const [status, setStatus] = useState<TailscaleStatus | null>(null);
@@ -256,17 +256,19 @@ export default function TailscaleCard() {
 
           {loggedIn && (
             <div className="space-y-4 border-t border-line pt-4">
-              <SettingsItem
-                title={m.tailscale_enable()}
-                description={m.tailscale_enabled_description()}
-              >
-                <Checkbox
-                  aria-label={m.tailscale_enable()}
-                  checked={status.enabled ?? false}
-                  disabled={isSaving}
-                  onChange={e => setEnabled(e.target.checked)}
-                />
-              </SettingsItem>
+              {(!vpnSelector || !status.enabled) && (
+                <SettingsItem
+                  title={m.tailscale_enable()}
+                  description={m.tailscale_enabled_description()}
+                >
+                  <Checkbox
+                    aria-label={m.tailscale_enable()}
+                    checked={status.enabled ?? false}
+                    disabled={isSaving}
+                    onChange={e => setEnabled(e.target.checked)}
+                  />
+                </SettingsItem>
+              )}
               <SettingsItem
                 title={m.tailscale_logout()}
                 description={m.tailscale_logout_description()}

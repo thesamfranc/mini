@@ -212,5 +212,5 @@ components/jetkvm_api/tests/test_api_reference.py --update
 
 ### Web UI only
 
-`createApiToken`, `getApiAccess`, `getLocalAccess`, `getNetBirdStatus`, `revokeApiToken`, `setApiAccessEnabled`, `setLocalAccess`, `setNetBirdConfig`, `setPersonControl`, `setUsbDebuggingState`, `setVideoSchedule`, `setVideoStreamPaused`, `startCloudAdoption`
+`createApiToken`, `getApiAccess`, `getLocalAccess`, `getNetBirdStatus`, `revokeApiToken`, `setApiAccessEnabled`, `setLocalAccess`, `setNetBirdConfig`, `setPersonControl`, `setUsbDebuggingState`, `setVideoSchedule`, `setVideoStreamPaused`, `setVpnMode`, `startCloudAdoption`
 <!-- methods:end -->

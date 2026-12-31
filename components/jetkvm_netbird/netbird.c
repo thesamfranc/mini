@@ -172,6 +172,7 @@ void jetkvm_netbird_info(jetkvm_netbird_info_t *info)
 static struct {
     char url[128], key[64];
     bool forget;
+    jetkvm_vpn_mode_t provider;
 } pending;
 
 static void web_change(void *unused)
@@ -188,7 +189,7 @@ static void web_change(void *unused)
                     ok = store(true);
                     if (!ok) removing = false;
                 } else {
-                    ok = jetkvm_vpn_save_toggle(VPN_NETBIRD);
+                    ok = jetkvm_vpn_save_toggle(pending.provider);
                 }
                 if (ok) {
                     vTaskDelay(pdMS_TO_TICKS(700));
@@ -204,6 +205,43 @@ static void web_change(void *unused)
     vTaskDelete(NULL);
 }
 
+static bool queue_change(void)
+{
+    failed = false;
+    /* The peer task must not block on NVS writes or network startup. */
+    if (xTaskCreate(web_change, "nb_web", 6144, NULL, 3, NULL) == pdPASS) return true;
+    explicit_bzero(&pending, sizeof(pending));
+    busy = false;
+    return false;
+}
+
+const char *jetkvm_vpn_selection(void)
+{
+    switch (jetkvm_vpn_mode()) {
+    case VPN_NETBIRD: return "netbird";
+    case VPN_TAILSCALE: return "tailscale";
+    case VPN_OFF_NETBIRD:
+    case VPN_OFF_TAILSCALE: return "off";
+    default: return "unavailable";
+    }
+}
+
+bool jetkvm_vpn_select(const char *current, const char *target)
+{
+    jetkvm_vpn_mode_t mode = jetkvm_vpn_mode();
+    if (!current || !target || strcmp(current, jetkvm_vpn_selection()) || !strcmp(current, target) ||
+        mode == VPN_LOADING || mode == VPN_UNAVAILABLE || (mode == VPN_NETBIRD && !ready)) return false;
+
+    jetkvm_vpn_mode_t provider;
+    if (!strcmp(target, "netbird")) provider = VPN_NETBIRD;
+    else if (!strcmp(target, "tailscale")) provider = VPN_TAILSCALE;
+    else if (!strcmp(target, "off")) provider = mode;
+    else return false;
+    if (atomic_exchange(&busy, true)) return false;
+    pending.provider = provider;
+    return queue_change();
+}
+
 bool jetkvm_netbird_request(const char *action, const char *url, const char *key)
 {
     const bool active = jetkvm_vpn_mode() == VPN_NETBIRD;
@@ -217,19 +255,17 @@ bool jetkvm_netbird_request(const char *action, const char *url, const char *key
 
     bool valid = (!enroll || (saved == ESP_ERR_NVS_NOT_FOUND && station_ready())) &&
                  (!forget || saved != ESP_ERR_NVS_NOT_FOUND);
-    if (valid) {
-        failed = false;
-        pending.forget = forget;
-        if (enroll) {
-            strcpy(pending.url, url);
-            strcpy(pending.key, key);
-        }
-        /* The peer task must not block on NVS writes or network startup. */
-        if (xTaskCreate(web_change, "nb_web", 6144, NULL, 3, NULL) == pdPASS) return true;
-        explicit_bzero(&pending, sizeof(pending));
+    if (!valid) {
+        busy = false;
+        return false;
     }
-    busy = false;
-    return false;
+    pending.provider = VPN_NETBIRD;
+    pending.forget = forget;
+    if (enroll) {
+        strcpy(pending.url, url);
+        strcpy(pending.key, key);
+    }
+    return queue_change();
 }
 
 static void reply(const char *msg)

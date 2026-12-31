@@ -201,6 +201,7 @@ static void test_method_roles(void)
     assert(refused(JETKVM_API_ROLE_ADMIN, "setLocalAccess", &error));
     assert(refused(JETKVM_API_ROLE_ADMIN, "getNetBirdStatus", &error));
     assert(refused(JETKVM_API_ROLE_ADMIN, "setNetBirdConfig", &error));
+    assert(refused(JETKVM_API_ROLE_ADMIN, "setVpnMode", &error));
     assert(!refused(JETKVM_API_ROLE_ADMIN, "getUsbDebuggingState", &error));
     assert(refused(JETKVM_API_ROLE_NONE, "ping", &error));
     assert(refused(JETKVM_API_ROLE_WEB_UI, "ping", &error));
