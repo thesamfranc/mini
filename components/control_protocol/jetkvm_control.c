@@ -381,6 +381,7 @@ static const rpc_method_t s_rpc_methods[] = {
     { "getKeyboardLedState", rpc_get_keyboard_led_state },
     { "getKeyDownState", rpc_get_key_down_state },
     { "getUSBState", rpc_get_usb_state },
+    { "getBootDiagnostics", rpc_get_boot_diagnostics },
     { "getUsbDevices", rpc_get_usb_devices },
     { "getUsbPointerType", rpc_get_usb_pointer_type },
     { "getCameraState", rpc_get_camera_state },

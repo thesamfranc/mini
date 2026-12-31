@@ -193,6 +193,8 @@ bool rpc_get_keyboard_led_state(const jetkvm_control_context_t *context,
 bool rpc_get_key_down_state(const jetkvm_control_context_t *context,
                             const cJSON *params,
                             rpc_dispatch_result_t *dispatch);
+bool rpc_get_boot_diagnostics(const jetkvm_control_context_t *context,
+                              const cJSON *params, rpc_dispatch_result_t *dispatch);
 bool rpc_get_usb_state(const jetkvm_control_context_t *context,
                        const cJSON *params, rpc_dispatch_result_t *dispatch);
 bool rpc_set_usb_config(const jetkvm_control_context_t *context,

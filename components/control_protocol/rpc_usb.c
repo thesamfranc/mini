@@ -106,6 +106,22 @@ static const char *usb_state_name(jetkvm_usb_state_t state)
     }
 }
 
+bool rpc_get_boot_diagnostics(const jetkvm_control_context_t *context,
+                              const cJSON *params, rpc_dispatch_result_t *dispatch)
+{
+    if (!require_no_rpc_params(params, dispatch)) return true;
+    if (!context->get_boot_diagnostics) {
+        return set_hid_unavailable(dispatch, "Boot diagnostics unavailable");
+    }
+    cJSON *result = cJSON_CreateObject();
+    if (!result || !context->get_boot_diagnostics(result)) {
+        cJSON_Delete(result);
+        return false;
+    }
+    dispatch->result = result;
+    return true;
+}
+
 bool rpc_get_usb_state(const jetkvm_control_context_t *context,
                               const cJSON *params,
                               rpc_dispatch_result_t *dispatch)
