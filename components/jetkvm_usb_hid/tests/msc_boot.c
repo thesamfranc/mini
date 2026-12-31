@@ -41,6 +41,7 @@ static int xSemaphoreTake(int *mutex, uint32_t wait) {
 static void xSemaphoreGive(int *mutex) { assert(*mutex); *mutex = 0; }
 #define f_tell(fp) (*(fp))
 static FRESULT fault;
+static uint64_t fat_bytes;
 static FRESULT f_lseek(FIL *fp, FSIZE_t offset) {
     *fp = offset;
     return FR_OK;
@@ -58,6 +59,7 @@ static FRESULT f_read(FIL *fp, void *data, UINT size, UINT *read_size) {
         memcpy((BYTE *)data + i, fp, 8);
         *fp += 8;
     }
+    fat_bytes += size;
     *read_size = size;
     return FR_OK;
 }
@@ -141,6 +143,29 @@ static void check(uint8_t lun, uint64_t byte, uint32_t size) {
     tud_msc_read10_complete_cb(lun);
     if (media.tf_slot_job_pending || media.prefetch_job_pending) run_prefetch();
 }
+static void check_scattered_reads(uint8_t lun, unsigned block) {
+    const uint64_t start = fat_bytes;
+    const unsigned probes = 128;
+    for (unsigned i = 0; i < probes; ++i) {
+        uint64_t sector = (i * 43U) % probes;
+        check(lun, sector << 26, block);
+    }
+    const uint64_t requested = probes * block;
+    fprintf(stderr, "MSC scattered %u-byte probes: %llu requested, %llu FatFs bytes\n",
+            block, (unsigned long long)requested, (unsigned long long)(fat_bytes - start));
+    assert(fat_bytes - start == requested);
+}
+static void check_small_stream(uint8_t lun, unsigned block) {
+    const uint64_t base = 5ULL << 30;
+    const uint64_t jobs = media.io_stats.prefetch_jobs;
+    const uint64_t hits = media.tf_fast_calls;
+    check(lun, base, block);
+    assert(media.io_stats.prefetch_jobs == jobs);
+    check(lun, base + block, block);
+    assert(media.io_stats.prefetch_jobs == jobs + 1);
+    check(lun, base + 2 * block, block);
+    assert(media.tf_fast_calls == hits + 1);
+}
 int main(void) {
     static uint8_t cache[TF_READAHEAD_BYTES];
     media.tf_cache = cache;
@@ -155,6 +180,9 @@ int main(void) {
     assert(tud_msc_read10_cb(1, 0, 0, data, 512) < 0);
     tud_msc_read10_complete_cb(1);
     probe(1, 512);
+    check_scattered_reads(1, 512);
+    check_scattered_reads(1, 4096);
+    check_small_stream(1, 512);
     uint64_t positions[] = {0, 2048 * 512, 12282080256ULL, 12285185024ULL,
                             12256906240ULL, disk - 512, 12302478336ULL};
     for (size_t i = 0; i < sizeof(positions) / sizeof(*positions); ++i) check(1, positions[i], 512);
@@ -197,6 +225,8 @@ int main(void) {
     assert(tud_msc_read10_cb(0, 0, 0, data, 512) < 0);
     tud_msc_read10_complete_cb(0);
     probe(1, 2048);
+    check_scattered_reads(1, 2048);
+    check_small_stream(1, 2048);
     check(1, 0, 2048);
     check(1, (8ULL << 30) - 2048, 4096);
     check(1, cd - 2048, 2048);
@@ -205,6 +235,8 @@ int main(void) {
     check(0, 12282080256ULL, 512);
     prefetch_invalidate_locked();
     media.tf_cache = NULL;
+    check_scattered_reads(0, 512);
+    check(0, (8ULL << 30) - 1024, 512);
     check(0, (8ULL << 30) - 512, 512);
     assert(media.prefetch_ready);
     const uint64_t hits = media.io_stats.prefetch_hits;

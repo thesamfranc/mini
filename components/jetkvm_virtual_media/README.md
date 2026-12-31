@@ -24,7 +24,7 @@ Uploads and downloads write `<filename>.incomplete` in order and rename it after
 
 Reads and writes from the host:
 
-- Local images use read-ahead: a worker on CPU0 reads the next span into two 128 KiB PSRAM slots. Without the slot cache, it uses the shared 16 KiB DMA scratch buffer. Cache misses use the storage mutex and seek only if the file pointer differs from the requested offset.
+- Local images use read-ahead: a worker on CPU0 reads the next span into two 128 KiB PSRAM slots. Without the slot cache, it uses the shared 16 KiB DMA scratch buffer. Small, isolated cache misses leave the worker idle. A second contiguous request starts read-ahead. Full 16 KiB requests start it immediately. Cache misses use the storage mutex and seek only if the file pointer differs from the requested offset.
 - HTTP images have no block-device layer in between. Each `READ(10)` issues a synchronous Range request with a five-second timeout, and the `206` response's `Content-Range` must match exactly. HTTPS uses the ESP-IDF certificate bundle.
 - `Disk` writes must be 512-byte aligned and inside the original size. The USB layer advertises a write-back cache and maps `SYNCHRONIZE CACHE`, stop and eject to `f_sync` or `f_close`, so `f_write` alone is not durable.
 

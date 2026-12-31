@@ -168,6 +168,7 @@ typedef struct {
     bool prefetch_ready;
     uint32_t prefetch_generation;
     uint32_t prefetch_job_generation;
+    uint64_t prefetch_next_offset;
     uint64_t prefetch_job_offset;
     size_t prefetch_job_size;
     size_t prefetch_job_buffer_offset;
@@ -1449,6 +1450,7 @@ static void prefetch_slot_unlock(void)
 static void prefetch_invalidate_locked(void)
 {
     s_ctx.prefetch_generation++;
+    s_ctx.prefetch_next_offset = 0U;
     s_ctx.prefetch_job_pending = false;
     s_ctx.prefetch_ready = false;
     s_ctx.prefetch_ready_size = 0U;
@@ -3288,13 +3290,17 @@ esp_err_t jetkvm_virtual_media_read(uint32_t medium_generation,
     }
 
 #if JETKVM_TF_MSC_PREFETCH
-    if (read_error == ESP_OK &&
-        s_ctx.source == JETKVM_VIRTUAL_MEDIA_SOURCE_STORAGE &&
-        prefetch_eligible) {
-        /* Always stage a full scratch-sized span at the next byte offset. This
-         * also pipelines across Linux's 120 KiB READ(10) boundary, whose final
-         * TinyUSB fragment is only 8 KiB with a 16 KiB endpoint buffer. */
-        prefetch_schedule_locked(offset + size);
+    if (read_error == ESP_OK && prefetch_eligible) {
+        /* A single sector probe must not queue a 128 KiB read under the
+         * media mutex. Start small streams on their second contiguous read.
+         * Full endpoint fragments keep the existing bulk pipeline. */
+        if (size == sizeof(s_tf_upload_dma_bounce) ||
+            (offset != 0U && offset == s_ctx.prefetch_next_offset)) {
+            prefetch_schedule_locked(offset + size);
+        }
+        s_ctx.prefetch_next_offset = offset + size;
+    } else {
+        s_ctx.prefetch_next_offset = 0U;
     }
 #endif
     uint32_t call_elapsed_us =
